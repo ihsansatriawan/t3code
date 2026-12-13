@@ -12,7 +12,10 @@ import { threadKey } from "./entities.ts";
 import {
   deriveOffice,
   filterOfficeToNeedsYou,
+  officeDeskKey,
+  officeDeskStatuses,
   resolveOfficePetKind,
+  resolveOfficeShippedTransitions,
   resolveOfficeThreadStatus,
   searchOffice,
   type OfficeModel,
@@ -773,6 +776,98 @@ describe("filterOfficeToNeedsYou", () => {
     filterOfficeToNeedsYou(unfiltered);
     expect(unfiltered.sections).toBe(sectionsBefore);
     expect(allDesksOf(unfiltered)).toEqual(desksBefore);
+  });
+});
+
+describe("resolveOfficeShippedTransitions", () => {
+  function officeStatuses(threads: ReadonlyArray<OfficeThreadInput>) {
+    return officeDeskStatuses(deriveOffice({ threads, projects, environments, now }));
+  }
+
+  function sparks(
+    previous: ReadonlyArray<OfficeThreadInput>,
+    current: ReadonlyArray<OfficeThreadInput>,
+  ) {
+    return resolveOfficeShippedTransitions({
+      previous: officeStatuses(previous),
+      current: officeStatuses(current),
+      reducedMotion: false,
+    });
+  }
+
+  const sparkleKeys = (keys: ReadonlySet<string>) => [...keys].sort();
+  const deskKey = (id: string) => officeDeskKey({ environmentId, threadId: ThreadId.make(id) });
+
+  it("sparkles a desk that becomes Shipped since the last look", () => {
+    expect(
+      sparkleKeys(
+        sparks([makeThread("a")], [makeThread("a", { latestRun: latestRun("completed") })]),
+      ),
+    ).toEqual([deskKey("a")]);
+  });
+
+  it("sparkles every desk that becomes Shipped at once", () => {
+    expect(
+      sparkleKeys(
+        sparks(
+          [makeThread("a"), makeThread("b"), makeThread("c")],
+          [
+            makeThread("a", { latestRun: latestRun("completed") }),
+            makeThread("b", { latestRun: latestRun("completed") }),
+            makeThread("c", { runtime: runningRuntime() }),
+          ],
+        ),
+      ),
+    ).toEqual([deskKey("a"), deskKey("b")]);
+  });
+
+  it("stays quiet for a desk that was already Shipped before the look", () => {
+    const shipped = [makeThread("a", { latestRun: latestRun("completed") })];
+    expect(sparkleKeys(sparks(shipped, shipped))).toEqual([]);
+  });
+
+  it.each([
+    [
+      "left Shipped after a visit",
+      makeThread("a", {
+        latestRun: latestRun("completed"),
+        lastVisitedAt: "2026-06-20T11:30:00.000Z",
+      }),
+    ],
+    ["became Needs you", makeThread("a", { hasPendingApprovals: true })],
+    ["started Working", makeThread("a", { runtime: runningRuntime() })],
+  ])("stays quiet for a Shipped desk that %s", (_name, current) => {
+    const previous = [makeThread("a", { latestRun: latestRun("completed") })];
+    expect(sparkleKeys(sparks(previous, [current]))).toEqual([]);
+  });
+
+  it("stays quiet for a desk first seen already Shipped (page load or revisit)", () => {
+    expect(
+      sparkleKeys(sparks([], [makeThread("a", { latestRun: latestRun("completed") })])),
+    ).toEqual([]);
+  });
+
+  it("scopes desk keys to their environment", () => {
+    const transitions = sparks(
+      [makeThread("a")],
+      [
+        makeThread("a", {
+          environmentId: otherEnvironmentId,
+          latestRun: latestRun("completed"),
+        }),
+      ],
+    );
+    // Same thread id, other Environment: a desk seen for the first time is never an event.
+    expect(sparkleKeys(transitions)).toEqual([]);
+  });
+
+  it("plays nothing at all under reduced motion", () => {
+    const transitions = resolveOfficeShippedTransitions({
+      previous: officeStatuses([makeThread("a")]),
+      current: officeStatuses([makeThread("a", { latestRun: latestRun("completed") })]),
+      reducedMotion: true,
+    });
+    expect(sparkleKeys(transitions)).toEqual([]);
   });
 });
 
