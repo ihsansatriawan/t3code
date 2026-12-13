@@ -23510,5 +23510,39 @@
   "f706aecb14cff5d5": ["Eingabe: ", ["tokens"], ", ", ["cached"], " im Cache"],
   "4dfea773d58f15a8": ["Eingabe: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Ausgabe: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nichts ausgewählt"
+  "eaf3beb8101eccd9": "Nichts ausgewählt",
+  "09ab402b0fe46596": "Office öffnen",
+  "4b4347a583a51a97": "Braucht dich",
+  "c543324cf83495f8": "Fertig",
+  "6bbab773a336a116": "In Pause",
+  "099dea4dea251e4c": [["title"], ", ", ["provider"], ", ", ["status"]],
+  "5d8145873376569f": "Office",
+  "28cecabf922c69fc": "Office ist aus",
+  "4f17ff31b510742a": [
+    "Schalte es ein in",
+    " ",
+    { "t": "Link", "i": 1, "c": "Einstellungen → Labs" },
+    "."
+  ],
+  "2025b26169076009": "Keine Agenten bei der Arbeit",
+  "dfe9c7a7e61c55f3": "Gerade ist nichts live. Schreibtische erscheinen hier, während ein Thread arbeitet, auf dich wartet oder gerade fertig wurde.",
+  "756a5e6f507f0217": "Neuen Thread starten",
+  "ae9cf99359180787": "Siehe Live-Threads als Schreibtische im Office, nach Projekt gruppiert: wer arbeitet, wer dich braucht und wer gerade fertig wurde. Nur lesend; ein Klick auf einen Schreibtisch öffnet seinen Thread.",
+  "6d8c1a8a7407c7a3": "Office",
+  "76a837b4f349238d": "beta office schreibtische live threads agenten arbeitet braucht dich fertig etage",
+  "153dca26049e2574": "Beendet",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Niemand braucht dich",
+  "1b464229db96bf93": "Gerade wartet nichts auf dich.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " braucht dich"], "other": [["count"], " brauchen dich"] }
+    ]
+  ],
+  "cedddcced5551c09": "Personal suchen",
+  "48149f26fdaf931f": "Personalsuche löschen",
+  "63b9ba32c0cb422e": [["matches"], " von ", ["total"]]
 }

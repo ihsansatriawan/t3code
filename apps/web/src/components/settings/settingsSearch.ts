@@ -575,6 +575,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
   },
   {
+    id: "office",
+    title: msg("Office"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta office desks live threads agents working needs you shipped floor")],
+  },
+  {
     id: "thread-popout-windows",
     title: msg("Thread pop-out windows"),
     to: "/settings/labs",

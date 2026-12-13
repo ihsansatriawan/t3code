@@ -65,6 +65,7 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
+  Building2Icon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -591,6 +592,7 @@ function OpenCommandPaletteDialog(props: {
       )
     : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
+  const officeEnabled = useClientSettings((settings) => settings.officeEnabled);
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
@@ -2028,6 +2030,19 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  if (officeEnabled) {
+    actionItems.push({
+      kind: "action",
+      value: "action:office",
+      searchTerms: ["office", "desks", "agents", "floor", "live threads"],
+      title: gt`Open office`,
+      icon: <Building2Icon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/office" });
       },
     });
   }

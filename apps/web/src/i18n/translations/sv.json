@@ -23280,5 +23280,39 @@
   "f706aecb14cff5d5": ["Indata: ", ["tokens"], ", ", ["cached"], " cachade"],
   "4dfea773d58f15a8": ["Indata: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Utdata: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Inget valt"
+  "eaf3beb8101eccd9": "Inget valt",
+  "09ab402b0fe46596": "Öppna kontoret",
+  "4b4347a583a51a97": "Behöver dig",
+  "c543324cf83495f8": "Klar",
+  "6bbab773a336a116": "På rast",
+  "099dea4dea251e4c": [["title"], ", ", ["provider"], ", ", ["status"]],
+  "5d8145873376569f": "Kontor",
+  "28cecabf922c69fc": "Kontoret är avstängt",
+  "4f17ff31b510742a": [
+    "Slå på det i",
+    " ",
+    { "t": "Link", "i": 1, "c": "Inställningar → Labs" },
+    "."
+  ],
+  "2025b26169076009": "Inga agenter arbetar",
+  "dfe9c7a7e61c55f3": "Ingenting är aktivt just nu. Skrivbord visas här medan en tråd arbetar, väntar på dig eller just blev klar.",
+  "756a5e6f507f0217": "Påbörja en ny tråd",
+  "ae9cf99359180787": "Se live-trådar som skrivbord på kontoret, grupperade efter projekt: vem som arbetar, vem som behöver dig och vem som just blev klar. Endast läsning; att öppna ett skrivbord går till dess tråd.",
+  "6d8c1a8a7407c7a3": "Kontor",
+  "76a837b4f349238d": "beta kontor skrivbord live trådar agenter arbetar behöver dig klar våning",
+  "153dca26049e2574": "Klar",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Ingen behöver dig",
+  "1b464229db96bf93": "Inget väntar på dig just nu.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " behöver dig"], "other": [["count"], " behöver dig"] }
+    ]
+  ],
+  "cedddcced5551c09": "Hitta personal",
+  "48149f26fdaf931f": "Rensa personalsökning",
+  "63b9ba32c0cb422e": [["matches"], " av ", ["total"]]
 }

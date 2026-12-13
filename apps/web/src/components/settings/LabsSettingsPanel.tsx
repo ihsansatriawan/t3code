@@ -45,6 +45,7 @@ export function LabsSettingsPanel() {
         <BoringSidebarRow />
         <ThreadGroupsRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
+        <OfficeRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <WorkflowsRow />
@@ -150,6 +151,27 @@ function ThreadPopoutWindowsRow() {
             updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
           }
           aria-label={gt`Thread pop-out windows`}
+        />
+      }
+    />
+  );
+}
+
+function OfficeRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("office")}
+      devicePreference
+      description={gt`See live threads as desks in the Office, grouped by project: who is working, who needs you, and who just finished. Read-only; opening a desk goes to its thread.`}
+      control={
+        <Switch
+          checked={settings.officeEnabled}
+          onCheckedChange={(checked) => updateSettings({ officeEnabled: Boolean(checked) })}
+          aria-label={gt`Office`}
         />
       }
     />

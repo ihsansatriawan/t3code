@@ -23139,5 +23139,30 @@
   "f706aecb14cff5d5": ["Input: ", ["tokens"], ", ", ["cached"], " cached"],
   "4dfea773d58f15a8": ["Input: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
-  "eaf3beb8101eccd9": "None selected"
+  "eaf3beb8101eccd9": "None selected",
+  "09ab402b0fe46596": "Open office",
+  "4b4347a583a51a97": "Needs you",
+  "c543324cf83495f8": "Shipped",
+  "6bbab773a336a116": "On break",
+  "099dea4dea251e4c": [["title"], ", ", ["provider"], ", ", ["status"]],
+  "5d8145873376569f": "Office",
+  "28cecabf922c69fc": "Office is off",
+  "4f17ff31b510742a": ["Turn it on in", " ", { "t": "Link", "i": 1, "c": "Settings → Labs" }, "."],
+  "2025b26169076009": "No agents at work",
+  "dfe9c7a7e61c55f3": "Nothing is live right now. Desks appear here while a thread is working, waiting on you, or freshly finished.",
+  "756a5e6f507f0217": "Start a new thread",
+  "ae9cf99359180787": "See live threads as desks in the Office, grouped by project: who is working, who needs you, and who just finished. Read-only; opening a desk goes to its thread.",
+  "6d8c1a8a7407c7a3": "Office",
+  "76a837b4f349238d": "beta office desks live threads agents working needs you shipped floor",
+  "153dca26049e2574": "Finished",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "No one needs you",
+  "1b464229db96bf93": "Nothing is waiting on you right now.",
+  "eb61a3b5f74c6a29": [
+    ["count", "plural", { "one": [["count"], " needs you"], "other": [["count"], " need you"] }]
+  ],
+  "cedddcced5551c09": "Find staff",
+  "48149f26fdaf931f": "Clear find staff",
+  "63b9ba32c0cb422e": [["matches"], " of ", ["total"]]
 }
