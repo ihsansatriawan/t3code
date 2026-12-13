@@ -1,10 +1,18 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
 import {
   deriveOffice,
   filterOfficeToNeedsYou,
+  resolveOfficePetKind,
   resolveOfficeThreadStatus,
   type OfficeModel,
   type OfficeThreadInput,
@@ -763,5 +771,60 @@ describe("filterOfficeToNeedsYou", () => {
     filterOfficeToNeedsYou(unfiltered);
     expect(unfiltered.sections).toBe(sectionsBefore);
     expect(allDesksOf(unfiltered)).toEqual(desksBefore);
+  });
+});
+
+describe("resolveOfficePetKind", () => {
+  const kind = (driver: string) => ProviderDriverKind.make(driver);
+
+  it.each([
+    ["Claude Code is a crab", { driverKind: kind("claudeAgent") }, "claude"],
+    ["Codex is a robot", { driverKind: kind("codex") }, "codex"],
+    ["OpenCode is a penguin", { driverKind: kind("opencode") }, "opencode"],
+    ["Antigravity is an astronaut", { driverKind: kind("antigravity") }, "antigravity"],
+    ["Pi is a sheep", { driverKind: kind("pi") }, "pi"],
+    [
+      "Hermes by its ACP agent id is a herald",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "hermes-agent" },
+      "hermes",
+    ],
+    [
+      "Claude through the ACP registry is still a crab",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "claude-acp" },
+      "claude",
+    ],
+    [
+      "Codex through the ACP registry is still a robot",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "codex-acp" },
+      "codex",
+    ],
+    [
+      "Antigravity through the ACP registry is still an astronaut",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "antigravity-acp" },
+      "antigravity",
+    ],
+    [
+      "OpenCode through the ACP registry is still a penguin",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "opencode-v2" },
+      "opencode",
+    ],
+    [
+      "Hermes behind a wrapper matches on its display name",
+      { driverKind: kind("acpRegistry"), displayName: "Hermes Agent" },
+      "hermes",
+    ],
+    [
+      "another ACP agent is the generic pet",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "gemini" },
+      "generic",
+    ],
+    ["Cursor is the generic pet", { driverKind: kind("cursor") }, "generic"],
+    ["Grok is the generic pet", { driverKind: kind("grok") }, "generic"],
+    ["Kiro is the generic pet", { driverKind: kind("kiro") }, "generic"],
+    ["Muse is the generic pet", { driverKind: kind("muse") }, "generic"],
+    ["fx is the generic pet", { driverKind: kind("fx") }, "generic"],
+    ["a custom driver kind is the generic pet", { driverKind: kind("myCustomAgent") }, "generic"],
+  ] as const)("%s", (_name, provider, expected) => {
+    expect(resolveOfficePetKind(provider)).toBe(expected);
   });
 });

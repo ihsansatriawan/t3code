@@ -2,6 +2,7 @@ import {
   isListedThreadLineage,
   type EnvironmentId,
   type ProjectId,
+  type ProviderDriverKind,
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -15,6 +16,63 @@ import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { hasUnseenCompletion } from "./threadStatus.ts";
 
 export type OfficeStatus = "needsYou" | "working" | "shipped" | "onBreak";
+
+/** One drawn pet per Provider kind; anything unknown or custom uses the generic pet. */
+export type OfficePetKind =
+  | "claude"
+  | "codex"
+  | "opencode"
+  | "antigravity"
+  | "hermes"
+  | "pi"
+  | "generic";
+
+export interface OfficeProviderInput {
+  readonly driverKind: ProviderDriverKind;
+  readonly acpRegistryAgentId?: string | undefined;
+  readonly displayName?: string | undefined;
+}
+
+function acpRegistryPetKind(provider: OfficeProviderInput): OfficePetKind {
+  switch (provider.acpRegistryAgentId) {
+    case "claude-acp":
+      return "claude";
+    case "codex-acp":
+      return "codex";
+    case "antigravity-acp":
+      return "antigravity";
+    case "opencode":
+    case "opencode-v2":
+      return "opencode";
+    default:
+      // Hermes is not in the public ACP registry and may run through a wrapper,
+      // so only its agent id or display name identifies it.
+      return [provider.acpRegistryAgentId, provider.displayName].some((value) =>
+        value?.toLowerCase().includes("hermes"),
+      )
+        ? "hermes"
+        : "generic";
+  }
+}
+
+export function resolveOfficePetKind(provider: OfficeProviderInput): OfficePetKind {
+  switch (provider.driverKind) {
+    case "claudeAgent":
+      return "claude";
+    case "codex":
+      return "codex";
+    case "opencode":
+      return "opencode";
+    case "antigravity":
+      return "antigravity";
+    case "pi":
+      return "pi";
+    case "acpRegistry":
+      return acpRegistryPetKind(provider);
+    default:
+      return "generic";
+  }
+}
 
 /** Aggregate state of a desk's helpers; `waiting` means a helper itself waits on the user. */
 export type OfficeHelperState = "working" | "waiting" | "finished";
