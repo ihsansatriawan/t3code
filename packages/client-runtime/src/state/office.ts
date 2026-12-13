@@ -68,6 +68,12 @@ export interface OfficeSection {
 
 export interface OfficeModel {
   readonly sections: ReadonlyArray<OfficeSection>;
+  /**
+   * Whether to render Environment section headers. A single-Environment user
+   * gets no section chrome; a multi-Environment user always sees which machine
+   * owns a desk, even when only one Environment currently has desks.
+   */
+  readonly showEnvironmentHeaders: boolean;
 }
 
 export interface DeriveOfficeInput {
@@ -142,7 +148,9 @@ interface DeskWithActivity {
 
 export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
   const nowMs = Date.parse(input.now);
-  if (Number.isNaN(nowMs)) return { sections: [] };
+  if (Number.isNaN(nowMs)) {
+    return { sections: [], showEnvironmentHeaders: input.environments.length > 1 };
+  }
 
   const listed = filterVisibleThreadListThreads(input.threads, {
     delegatedUnderParent: input.delegatedUnderParent,
@@ -263,5 +271,8 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
     floorsByEnvironment.delete(String(floor.environmentId));
   }
 
-  return { sections };
+  return {
+    sections,
+    showEnvironmentHeaders: sections.length > 1 || input.environments.length > 1,
+  };
 }

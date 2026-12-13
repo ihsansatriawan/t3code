@@ -161,11 +161,16 @@ function OfficeLive() {
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 p-6">
         {model.sections.map((section) => (
-          <section key={section.environmentId} aria-label={section.label}>
-            <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              {section.label}
-            </h2>
-            <div className="mt-4 flex flex-col gap-8">
+          <section
+            key={section.environmentId}
+            aria-label={model.showEnvironmentHeaders ? section.label : undefined}
+          >
+            {model.showEnvironmentHeaders ? (
+              <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                {section.label}
+              </h2>
+            ) : null}
+            <div className={cn("flex flex-col gap-8", model.showEnvironmentHeaders && "mt-4")}>
               {section.floors.map((floor) => (
                 <div key={`${floor.environmentId}:${floor.projectId}`}>
                   <h3 className="text-sm font-medium">{floor.title}</h3>

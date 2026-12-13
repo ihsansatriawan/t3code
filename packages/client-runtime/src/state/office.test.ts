@@ -8,6 +8,7 @@ const environmentId = EnvironmentId.make("environment-1");
 const otherEnvironmentId = EnvironmentId.make("environment-2");
 const projectId = ProjectId.make("project-1");
 const otherProjectId = ProjectId.make("project-2");
+const thirdProjectId = ProjectId.make("project-3");
 const now = "2026-06-20T12:00:00.000Z";
 const hourAgo = "2026-06-20T11:00:00.000Z";
 const visitedBeforeCompletion = "2026-06-20T10:00:00.000Z";
@@ -68,7 +69,9 @@ function latestRun(status: string, completedAt: string | null = hourAgo) {
 const projects = [
   { environmentId, id: projectId, title: "Alpha" },
   { environmentId, id: otherProjectId, title: "Beta" },
+  { environmentId, id: thirdProjectId, title: "Gamma" },
   { environmentId: otherEnvironmentId, id: projectId, title: "Alpha elsewhere" },
+  { environmentId: otherEnvironmentId, id: otherProjectId, title: "Beta elsewhere" },
 ];
 const environments = [
   { environmentId, label: "This machine" },
@@ -248,6 +251,204 @@ describe("deriveOffice grouping and ordering", () => {
       "shipped",
       "onBreak",
     ]);
+  });
+
+  it("keeps status priority ahead of recency, ordering same-status desks by recent activity", () => {
+    const desks = desksOf([
+      makeThread("break-newest", {
+        title: "Newest break",
+        updatedAt: "2026-06-20T11:59:00.000Z",
+        lastVisitedAt: now,
+      }),
+      makeThread("shipped-newer", {
+        title: "Shipped",
+        latestRun: latestRun("completed", "2026-06-20T11:30:00.000Z"),
+      }),
+      makeThread("working-older", {
+        title: "Working",
+        runtime: runningRuntime(),
+        updatedAt: "2026-06-20T11:00:00.000Z",
+      }),
+      makeThread("needs-you-oldest", {
+        title: "Needs you",
+        hasPendingApprovals: true,
+        updatedAt: "2026-06-20T10:00:00.000Z",
+      }),
+      makeThread("break-older", {
+        title: "Alpha break",
+        updatedAt: "2026-06-20T11:15:00.000Z",
+        lastVisitedAt: now,
+      }),
+      makeThread("break-same-time", {
+        title: "Zulu break",
+        updatedAt: "2026-06-20T11:59:00.000Z",
+        lastVisitedAt: now,
+      }),
+    ]);
+    expect(desks.map(({ desk }) => desk.threadId)).toEqual([
+      ThreadId.make("needs-you-oldest"),
+      ThreadId.make("working-older"),
+      ThreadId.make("shipped-newer"),
+      ThreadId.make("break-newest"),
+      ThreadId.make("break-same-time"),
+      ThreadId.make("break-older"),
+    ]);
+  });
+
+  it("orders Needs you floors by recent activity, ahead of a more recent On break floor", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("alpha-needs-you", {
+          updatedAt: "2026-06-19T13:00:00.000Z",
+          hasPendingUserInput: true,
+        }),
+        makeThread("beta-needs-you", {
+          projectId: otherProjectId,
+          updatedAt: "2026-06-20T11:00:00.000Z",
+          hasPendingApprovals: true,
+        }),
+        makeThread("gamma-break", {
+          projectId: thirdProjectId,
+          updatedAt: "2026-06-20T11:59:00.000Z",
+          lastVisitedAt: now,
+        }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(model.sections[0]?.floors.map((floor) => floor.title)).toEqual([
+      "Beta",
+      "Alpha",
+      "Gamma",
+    ]);
+    expect(model.sections[0]?.floors.map((floor) => floor.hasNeedsYou)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it("orders floors without Needs you by recent activity, then title on ties", () => {
+    const byActivity = deriveOffice({
+      threads: [
+        makeThread("alpha", { updatedAt: "2026-06-20T11:00:00.000Z", lastVisitedAt: now }),
+        makeThread("beta", {
+          projectId: otherProjectId,
+          updatedAt: "2026-06-20T11:30:00.000Z",
+          lastVisitedAt: now,
+        }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(byActivity.sections[0]?.floors.map((floor) => floor.title)).toEqual(["Beta", "Alpha"]);
+
+    const byTitle = deriveOffice({
+      threads: [
+        makeThread("beta", { projectId: otherProjectId, updatedAt: hourAgo, lastVisitedAt: now }),
+        makeThread("alpha", { updatedAt: hourAgo, lastVisitedAt: now }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(byTitle.sections[0]?.floors.map((floor) => floor.title)).toEqual(["Alpha", "Beta"]);
+  });
+
+  it("omits an environment with no live desk and keeps input environment order", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("here", {}),
+        makeThread("elsewhere-stale", {
+          environmentId: otherEnvironmentId,
+          updatedAt: "2026-06-01T00:00:00.000Z",
+        }),
+      ],
+      projects,
+      environments: [environments[1]!, environments[0]!],
+      now,
+    });
+    expect(model.sections.map((section) => section.label)).toEqual(["This machine"]);
+
+    const reversed = deriveOffice({
+      threads: [makeThread("here", {}), makeThread("there", { environmentId: otherEnvironmentId })],
+      projects,
+      environments: [environments[1]!, environments[0]!],
+      now,
+    });
+    expect(reversed.sections.map((section) => section.label)).toEqual([
+      "Other machine",
+      "This machine",
+    ]);
+  });
+
+  it("promotes Needs you floors within each environment section", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("alpha-break", { updatedAt: "2026-06-20T11:59:00.000Z", lastVisitedAt: now }),
+        makeThread("beta-needs-you", {
+          projectId: otherProjectId,
+          updatedAt: "2026-06-19T13:00:00.000Z",
+          hasPendingUserInput: true,
+        }),
+        makeThread("elsewhere-break", {
+          environmentId: otherEnvironmentId,
+          updatedAt: "2026-06-20T11:59:00.000Z",
+          lastVisitedAt: now,
+        }),
+        makeThread("elsewhere-needs-you", {
+          environmentId: otherEnvironmentId,
+          projectId: otherProjectId,
+          updatedAt: "2026-06-19T13:00:00.000Z",
+          hasPendingApprovals: true,
+        }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(model.sections.map((section) => section.floors.map((floor) => floor.title))).toEqual([
+      ["Beta", "Alpha"],
+      ["Beta elsewhere", "Alpha elsewhere"],
+    ]);
+  });
+
+  it("suppresses environment headers for a single-environment user", () => {
+    const model = deriveOffice({
+      threads: [makeThread("only", {})],
+      projects,
+      environments: [environments[0]!],
+      now,
+    });
+    expect(model.sections).toHaveLength(1);
+    expect(model.showEnvironmentHeaders).toBe(false);
+  });
+
+  it("shows environment headers for a multi-environment user even when one section is empty", () => {
+    const model = deriveOffice({
+      threads: [makeThread("only", {})],
+      projects,
+      environments,
+      now,
+    });
+    expect(model.sections).toHaveLength(1);
+    expect(model.showEnvironmentHeaders).toBe(true);
+  });
+
+  it("shows environment headers when desks span multiple environments", () => {
+    const model = deriveOffice({
+      threads: [makeThread("here", {}), makeThread("there", { environmentId: otherEnvironmentId })],
+      projects,
+      environments: [environments[0]!],
+      now,
+    });
+    expect(model.sections.map((section) => section.label)).toEqual([
+      "This machine",
+      "environment-2",
+    ]);
+    expect(model.showEnvironmentHeaders).toBe(true);
   });
 
   it("puts a floor with a Needs you desk before a more recently active floor", () => {
