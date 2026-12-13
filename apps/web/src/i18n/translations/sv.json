@@ -23303,6 +23303,15 @@
   "153dca26049e2574": "Klar",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
   "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Ingen behöver dig",
+  "1b464229db96bf93": "Inget väntar på dig just nu.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " behöver dig"], "other": [["count"], " behöver dig"] }
+    ]
+  ],
   "cedddcced5551c09": "Hitta personal",
   "48149f26fdaf931f": "Rensa personalsökning",
   "63b9ba32c0cb422e": [["matches"], " av ", ["total"]]

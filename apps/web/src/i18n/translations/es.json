@@ -23457,6 +23457,15 @@
   "153dca26049e2574": "Terminado",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
   "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Nadie te necesita",
+  "1b464229db96bf93": "Ahora mismo no hay nada esperándote.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " te necesita"], "other": [["count"], " te necesitan"] }
+    ]
+  ],
   "cedddcced5551c09": "Buscar personal",
   "48149f26fdaf931f": "Borrar búsqueda de personal",
   "63b9ba32c0cb422e": [["matches"], " de ", ["total"]]

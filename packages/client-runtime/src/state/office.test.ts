@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { threadKey } from "./entities.ts";
 import {
   deriveOffice,
+  filterOfficeToNeedsYou,
   resolveOfficePetKind,
   resolveOfficeThreadStatus,
   searchOffice,
@@ -100,6 +101,10 @@ function desksOf(threads: ReadonlyArray<OfficeThreadInput>) {
   return deriveOffice({ threads, projects, environments, now }).sections.flatMap((section) =>
     section.floors.flatMap((floor) => floor.desks.map((desk) => ({ floor, desk }))),
   );
+}
+
+function allDesksOf(model: OfficeModel) {
+  return model.sections.flatMap((section) => section.floors.flatMap((floor) => floor.desks));
 }
 
 function helperThread(
@@ -651,6 +656,181 @@ describe("deriveOffice helpers", () => {
   });
 });
 
+describe("deriveOffice counts", () => {
+  it("counts each status across the desks it renders", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("working", { runtime: runningRuntime() }),
+        makeThread("needs-you", { projectId: otherProjectId, hasPendingUserInput: true }),
+        makeThread("shipped", { latestRun: latestRun("completed") }),
+        makeThread("break", { lastVisitedAt: now }),
+        // Threads with no desk never reach the counts.
+        makeThread("stale", { updatedAt: "2026-06-01T00:00:00.000Z", lastVisitedAt: now }),
+        makeThread("archived-needs-you", { archivedAt: now, hasPendingApprovals: true }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(model.counts).toEqual({ needsYou: 1, working: 1, shipped: 1, onBreak: 1 });
+    const total =
+      model.counts.needsYou + model.counts.working + model.counts.shipped + model.counts.onBreak;
+    expect(total).toBe(allDesksOf(model).length);
+  });
+
+  it("counts a parent as Working once busy helpers lift it out of On break", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("parent"),
+        helperThread("child", "parent", { runtime: runningRuntime() }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(allDesksOf(model).map((desk) => desk.status)).toEqual(["working"]);
+    expect(model.counts).toEqual({ needsYou: 0, working: 1, shipped: 0, onBreak: 0 });
+  });
+
+  it("derives live counts from the current threads", () => {
+    const waiting = deriveOffice({
+      threads: [makeThread("a", { hasPendingApprovals: true })],
+      projects,
+      environments,
+      now,
+    });
+    expect(waiting.counts).toEqual({ needsYou: 1, working: 0, shipped: 0, onBreak: 0 });
+
+    const cleared = deriveOffice({
+      threads: [makeThread("a", { lastVisitedAt: now })],
+      projects,
+      environments,
+      now,
+    });
+    expect(cleared.counts).toEqual({ needsYou: 0, working: 0, shipped: 0, onBreak: 1 });
+  });
+
+  it("reports zero counts when the clock is unparseable", () => {
+    const model = deriveOffice({
+      threads: [makeThread("a", { hasPendingApprovals: true })],
+      projects,
+      environments,
+      now: "not-a-timestamp",
+    });
+    expect(model.sections).toEqual([]);
+    expect(model.counts).toEqual({ needsYou: 0, working: 0, shipped: 0, onBreak: 0 });
+  });
+});
+
+describe("filterOfficeToNeedsYou", () => {
+  const threads = [
+    makeThread("working", { runtime: runningRuntime() }),
+    makeThread("needs-you", { projectId: otherProjectId, hasPendingUserInput: true }),
+    makeThread("shipped", { latestRun: latestRun("completed") }),
+    makeThread("break", { lastVisitedAt: now }),
+  ];
+
+  function model() {
+    return deriveOffice({ threads, projects, environments, now });
+  }
+
+  it("keeps only Needs-you desks, and drops empty floors and sections", () => {
+    const filtered = filterOfficeToNeedsYou(model());
+    expect(allDesksOf(filtered).map((desk) => desk.status)).toEqual(["needsYou"]);
+    expect(allDesksOf(filtered)).toHaveLength(1);
+    expect(filtered.sections).toHaveLength(1);
+    expect(filtered.sections[0]?.floors.map((floor) => floor.projectId)).toEqual([otherProjectId]);
+  });
+
+  it("carries the unfiltered counts and section headers through unchanged", () => {
+    const unfiltered = model();
+    const filtered = filterOfficeToNeedsYou(unfiltered);
+    expect(filtered.counts).toEqual(unfiltered.counts);
+    expect(filtered.counts).toEqual({ needsYou: 1, working: 1, shipped: 1, onBreak: 1 });
+    expect(filtered.showEnvironmentHeaders).toBe(unfiltered.showEnvironmentHeaders);
+    // Filtering is a view over the same desks, never a second derivation.
+    const floorCount = (model: OfficeModel) =>
+      model.sections.reduce((sum, section) => sum + section.floors.length, 0);
+    expect(floorCount(unfiltered)).toBeGreaterThan(floorCount(filtered));
+  });
+
+  it("filters an office with no Needs-you desk to nothing while keeping its counts", () => {
+    const unfiltered = deriveOffice({
+      threads: [makeThread("working", { runtime: runningRuntime() })],
+      projects,
+      environments,
+      now,
+    });
+    const filtered = filterOfficeToNeedsYou(unfiltered);
+    expect(filtered.sections).toEqual([]);
+    expect(filtered.counts).toEqual({ needsYou: 0, working: 1, shipped: 0, onBreak: 0 });
+  });
+
+  it("does not mutate the source model", () => {
+    const unfiltered = model();
+    const sectionsBefore = unfiltered.sections;
+    const desksBefore = allDesksOf(unfiltered);
+    filterOfficeToNeedsYou(unfiltered);
+    expect(unfiltered.sections).toBe(sectionsBefore);
+    expect(allDesksOf(unfiltered)).toEqual(desksBefore);
+  });
+});
+
+describe("resolveOfficePetKind", () => {
+  const kind = (driver: string) => ProviderDriverKind.make(driver);
+
+  it.each([
+    ["Claude Code is a crab", { driverKind: kind("claudeAgent") }, "claude"],
+    ["Codex is a robot", { driverKind: kind("codex") }, "codex"],
+    ["OpenCode is a penguin", { driverKind: kind("opencode") }, "opencode"],
+    ["Antigravity is an astronaut", { driverKind: kind("antigravity") }, "antigravity"],
+    ["Pi is a sheep", { driverKind: kind("pi") }, "pi"],
+    [
+      "Hermes by its ACP agent id is a herald",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "hermes-agent" },
+      "hermes",
+    ],
+    [
+      "Claude through the ACP registry is still a crab",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "claude-acp" },
+      "claude",
+    ],
+    [
+      "Codex through the ACP registry is still a robot",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "codex-acp" },
+      "codex",
+    ],
+    [
+      "Antigravity through the ACP registry is still an astronaut",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "antigravity-acp" },
+      "antigravity",
+    ],
+    [
+      "OpenCode through the ACP registry is still a penguin",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "opencode-v2" },
+      "opencode",
+    ],
+    [
+      "Hermes behind a wrapper matches on its display name",
+      { driverKind: kind("acpRegistry"), displayName: "Hermes Agent" },
+      "hermes",
+    ],
+    [
+      "another ACP agent is the generic pet",
+      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "gemini" },
+      "generic",
+    ],
+    ["Cursor is the generic pet", { driverKind: kind("cursor") }, "generic"],
+    ["Grok is the generic pet", { driverKind: kind("grok") }, "generic"],
+    ["Kiro is the generic pet", { driverKind: kind("kiro") }, "generic"],
+    ["Muse is the generic pet", { driverKind: kind("muse") }, "generic"],
+    ["fx is the generic pet", { driverKind: kind("fx") }, "generic"],
+    ["a custom driver kind is the generic pet", { driverKind: kind("myCustomAgent") }, "generic"],
+  ] as const)("%s", (_name, provider, expected) => {
+    expect(resolveOfficePetKind(provider)).toBe(expected);
+  });
+});
+
 describe("searchOffice", () => {
   const statusWords: Record<OfficeStatus, ReadonlyArray<string>> = {
     working: ["Arbeitet", "Working"],
@@ -755,59 +935,24 @@ describe("searchOffice", () => {
     });
     expect(search("alpha", model).search.firstMatch?.threadId).toBe(ThreadId.make("ask"));
   });
-});
 
-describe("resolveOfficePetKind", () => {
-  const kind = (driver: string) => ProviderDriverKind.make(driver);
-
-  it.each([
-    ["Claude Code is a crab", { driverKind: kind("claudeAgent") }, "claude"],
-    ["Codex is a robot", { driverKind: kind("codex") }, "codex"],
-    ["OpenCode is a penguin", { driverKind: kind("opencode") }, "opencode"],
-    ["Antigravity is an astronaut", { driverKind: kind("antigravity") }, "antigravity"],
-    ["Pi is a sheep", { driverKind: kind("pi") }, "pi"],
-    [
-      "Hermes by its ACP agent id is a herald",
-      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "hermes-agent" },
-      "hermes",
-    ],
-    [
-      "Claude through the ACP registry is still a crab",
-      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "claude-acp" },
-      "claude",
-    ],
-    [
-      "Codex through the ACP registry is still a robot",
-      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "codex-acp" },
-      "codex",
-    ],
-    [
-      "Antigravity through the ACP registry is still an astronaut",
-      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "antigravity-acp" },
-      "antigravity",
-    ],
-    [
-      "OpenCode through the ACP registry is still a penguin",
-      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "opencode-v2" },
-      "opencode",
-    ],
-    [
-      "Hermes behind a wrapper matches on its display name",
-      { driverKind: kind("acpRegistry"), displayName: "Hermes Agent" },
-      "hermes",
-    ],
-    [
-      "another ACP agent is the generic pet",
-      { driverKind: kind("acpRegistry"), acpRegistryAgentId: "gemini" },
-      "generic",
-    ],
-    ["Cursor is the generic pet", { driverKind: kind("cursor") }, "generic"],
-    ["Grok is the generic pet", { driverKind: kind("grok") }, "generic"],
-    ["Kiro is the generic pet", { driverKind: kind("kiro") }, "generic"],
-    ["Muse is the generic pet", { driverKind: kind("muse") }, "generic"],
-    ["fx is the generic pet", { driverKind: kind("fx") }, "generic"],
-    ["a custom driver kind is the generic pet", { driverKind: kind("myCustomAgent") }, "generic"],
-  ] as const)("%s", (_name, provider, expected) => {
-    expect(resolveOfficePetKind(provider)).toBe(expected);
+  it("counts only the desks the Needs-you filter left on screen", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("ask", { title: "Alpha ask", hasPendingApprovals: true }),
+        makeThread("calm", { title: "Alpha calm", runtime: runningRuntime() }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    const { desks, search: state } = search("alpha", filterOfficeToNeedsYou(model));
+    expect(desks.map((desk) => String(desk.threadId))).toEqual(["ask"]);
+    expect(state).toEqual({
+      active: true,
+      matchCount: 1,
+      totalCount: 1,
+      firstMatch: { environmentId, threadId: ThreadId.make("ask") },
+    });
   });
 });

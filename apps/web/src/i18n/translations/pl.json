@@ -25107,6 +25107,20 @@
   "153dca26049e2574": "Zakończono",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
   "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Nikt cię nie potrzebuje",
+  "1b464229db96bf93": "Nic teraz na ciebie nie czeka.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " osoby cię potrzebują"],
+        "many": [["count"], " osób cię potrzebuje"],
+        "one": [["count"], " osoba cię potrzebuje"],
+        "other": [["count"], " osoby cię potrzebują"]
+      }
+    ]
+  ],
   "cedddcced5551c09": "Znajdź personel",
   "48149f26fdaf931f": "Wyczyść wyszukiwanie personelu",
   "63b9ba32c0cb422e": [["matches"], " z ", ["total"]]

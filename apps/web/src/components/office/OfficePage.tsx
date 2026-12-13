@@ -1,7 +1,9 @@
 import {
   deriveOffice,
+  filterOfficeToNeedsYou,
   resolveOfficePetKind,
   searchOffice,
+  type OfficeCounts,
   type OfficeDesk,
   type OfficeHelperState,
   type OfficePetKind,
@@ -14,7 +16,7 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages, type Msg } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, type Msg } from "gt-react";
 import { SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -34,6 +36,7 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SidebarInset } from "../ui/sidebar";
+import { Toggle } from "../ui/toggle";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ProviderPet } from "./ProviderPet";
 import { cn } from "~/lib/utils";
@@ -100,9 +103,20 @@ function OfficeOff() {
   );
 }
 
+const HEADER_STATUS_ORDER: ReadonlyArray<OfficeStatus> = [
+  "working",
+  "needsYou",
+  "shipped",
+  "onBreak",
+];
+
 function OfficeLive() {
   const gt = useGT();
   const resolve = useMessages();
+  // Page-local only: leaving the page drops the filter, and it never reaches
+  // storage or the URL.
+  const [needsYouOnly, setNeedsYouOnly] = useState(false);
+  const [query, setQuery] = useState("");
   const threads = useVisibleThreadShells();
   const projects = useProjects();
   const { environments } = useEnvironments();
@@ -112,7 +126,6 @@ function OfficeLive() {
   const now = useNowMinute();
   const startNewThread = useNewThreadHandler();
   const navigate = useNavigate({ from: "/office" });
-  const [query, setQuery] = useState("");
 
   const model = deriveOffice({
     threads: threads.map((thread) => ({
@@ -155,8 +168,6 @@ function OfficeLive() {
     shipped: [STATUS_LABELS.shipped, resolve(STATUS_LABELS.shipped)],
     onBreak: [STATUS_LABELS.onBreak, resolve(STATUS_LABELS.onBreak)],
   };
-  // Never filter non-matches out of the layout: dimming keeps every desk's slot.
-  const { sections, search } = searchOffice(model, { query, statusWords, providerNames });
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
@@ -165,139 +176,220 @@ function OfficeLive() {
       "updated_at",
     )[0] ?? null;
 
+  // The header always counts the unfiltered model, so toggling the filter can
+  // never move a number; the filter only narrows which sections render below.
+  const visibleModel = needsYouOnly ? filterOfficeToNeedsYou(model) : model;
+  // Search runs last, over whatever the Needs-you filter left, so its count
+  // describes the desks on screen and never drops one from the layout.
+  const { sections, search } = searchOffice(visibleModel, { query, statusWords, providerNames });
+  const header = (
+    <OfficeHeader
+      counts={model.counts}
+      needsYouOnly={needsYouOnly}
+      onNeedsYouOnlyChange={setNeedsYouOnly}
+    />
+  );
+
   if (model.sections.length === 0) {
     return (
-      <Empty className="flex-1">
-        <EmptyHeader>
-          <EmptyTitle>
-            <T>No agents at work</T>
-          </EmptyTitle>
-          <EmptyDescription>
-            <T>
-              Nothing is live right now. Desks appear here while a thread is working, waiting on
-              you, or freshly finished.
-            </T>
-          </EmptyDescription>
-          <div className="mt-5 flex justify-center">
-            <Button
-              size="sm"
-              onClick={() => {
-                void (mostRecentProject === null
-                  ? navigate({ to: "/" })
-                  : startNewThread(
-                      scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id),
-                    ));
-              }}
-            >
-              <T>Start a new thread</T>
-            </Button>
-          </div>
-        </EmptyHeader>
-      </Empty>
+      <>
+        {header}
+        <Empty className="flex-1">
+          <EmptyHeader>
+            <EmptyTitle>
+              <T>No agents at work</T>
+            </EmptyTitle>
+            <EmptyDescription>
+              <T>
+                Nothing is live right now. Desks appear here while a thread is working, waiting on
+                you, or freshly finished.
+              </T>
+            </EmptyDescription>
+            <div className="mt-5 flex justify-center">
+              <Button
+                size="sm"
+                onClick={() => {
+                  void (mostRecentProject === null
+                    ? navigate({ to: "/" })
+                    : startNewThread(
+                        scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id),
+                      ));
+                }}
+              >
+                <T>Start a new thread</T>
+              </Button>
+            </div>
+          </EmptyHeader>
+        </Empty>
+      </>
+    );
+  }
+
+  if (visibleModel.sections.length === 0) {
+    return (
+      <>
+        {header}
+        <Empty className="flex-1">
+          <EmptyHeader>
+            <EmptyTitle>
+              <T>No one needs you</T>
+            </EmptyTitle>
+            <EmptyDescription>
+              <T>Nothing is waiting on you right now.</T>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </>
     );
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 p-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <InputGroup className="max-w-64">
-            <InputGroupAddon>
-              <SearchIcon aria-hidden className="size-3.5" />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              size="sm"
-              value={query}
-              placeholder={gt`Find staff`}
-              aria-label={gt`Find staff`}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || search.firstMatch === null) return;
-                event.preventDefault();
-                void navigate({
-                  to: "/$environmentId/$threadId",
-                  params: buildThreadRouteParams(
-                    scopeThreadRef(search.firstMatch.environmentId, search.firstMatch.threadId),
-                  ),
-                });
-              }}
-            />
-            {query.length > 0 ? (
-              <InputGroupAddon align="inline-end" inset="pill">
-                <Button
-                  type="button"
-                  size="icon-micro"
-                  variant="ghost-muted"
-                  aria-label={gt`Clear find staff`}
-                  onClick={() => setQuery("")}
-                >
-                  <XIcon className="size-3" />
-                </Button>
+    <>
+      {header}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 p-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <InputGroup className="max-w-64">
+              <InputGroupAddon>
+                <SearchIcon aria-hidden className="size-3.5" />
               </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                size="sm"
+                value={query}
+                placeholder={gt`Find staff`}
+                aria-label={gt`Find staff`}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || search.firstMatch === null) return;
+                  event.preventDefault();
+                  void navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(
+                      scopeThreadRef(search.firstMatch.environmentId, search.firstMatch.threadId),
+                    ),
+                  });
+                }}
+              />
+              {query.length > 0 ? (
+                <InputGroupAddon align="inline-end" inset="pill">
+                  <Button
+                    type="button"
+                    size="icon-micro"
+                    variant="ghost-muted"
+                    aria-label={gt`Clear find staff`}
+                    onClick={() => setQuery("")}
+                  >
+                    <XIcon className="size-3" />
+                  </Button>
+                </InputGroupAddon>
+              ) : null}
+            </InputGroup>
+            {search.active ? (
+              <p
+                className="whitespace-nowrap text-xs text-muted-foreground tabular-nums"
+                aria-live="polite"
+              >
+                {gt`${{ matches: String(search.matchCount) }} of ${{ total: String(search.totalCount) }}`}
+              </p>
             ) : null}
-          </InputGroup>
-          {search.active ? (
-            <p
-              className="whitespace-nowrap text-xs text-muted-foreground tabular-nums"
-              aria-live="polite"
+          </div>
+          {sections.map((section) => (
+            <section
+              key={section.environmentId}
+              aria-label={model.showEnvironmentHeaders ? section.label : undefined}
             >
-              {gt`${{ matches: String(search.matchCount) }} of ${{ total: String(search.totalCount) }}`}
-            </p>
-          ) : null}
-        </div>
-        {sections.map((section) => (
-          <section
-            key={section.environmentId}
-            aria-label={model.showEnvironmentHeaders ? section.label : undefined}
-          >
-            {model.showEnvironmentHeaders ? (
-              <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                {section.label}
-              </h2>
-            ) : null}
-            <div className={cn("flex flex-col gap-8", model.showEnvironmentHeaders && "mt-4")}>
-              {section.floors.map((floor) => (
-                <div key={`${floor.environmentId}:${floor.projectId}`}>
-                  <h3 className="text-sm font-medium">{floor.title}</h3>
-                  <div className="mt-3 flex flex-wrap gap-3">
-                    {floor.desks.map((desk) => {
-                      const statusWord = resolve(STATUS_LABELS[desk.status]);
-                      const provider = providersByDeskKey.get(
-                        `${desk.environmentId}:${desk.providerInstanceId}`,
-                      ) ?? {
-                        displayName: String(desk.providerInstanceId),
-                        petKind: "generic" as const,
-                      };
-                      const baseAriaLabel = gt`${{ title: desk.title }}, ${{ provider: provider.displayName }}, ${{ status: statusWord }}`;
-                      const helperLabel =
-                        desk.helpers === null
-                          ? null
-                          : gt`+${{ count: desk.helpers.count }} ${{ state: resolve(HELPER_STATE_LABELS[desk.helpers.state]) }}`;
-                      return (
-                        <OfficeDeskCard
-                          key={`${desk.environmentId}:${desk.threadId}`}
-                          desk={desk}
-                          petKind={provider.petKind}
-                          providerName={provider.displayName}
-                          statusWord={statusWord}
-                          helperLabel={helperLabel}
-                          dimmed={search.active && !desk.matchesQuery}
-                          highlighted={search.active && desk.matchesQuery}
-                          ariaLabel={
-                            helperLabel === null
-                              ? baseAriaLabel
-                              : gt`${{ base: baseAriaLabel }}, ${{ helpers: helperLabel }}`
-                          }
-                        />
-                      );
-                    })}
+              {model.showEnvironmentHeaders ? (
+                <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  {section.label}
+                </h2>
+              ) : null}
+              <div className={cn("flex flex-col gap-8", model.showEnvironmentHeaders && "mt-4")}>
+                {section.floors.map((floor) => (
+                  <div key={`${floor.environmentId}:${floor.projectId}`}>
+                    <h3 className="text-sm font-medium">{floor.title}</h3>
+                    <div className="mt-3 flex flex-wrap gap-3">
+                      {floor.desks.map((desk) => {
+                        const statusWord = resolve(STATUS_LABELS[desk.status]);
+                        const provider = providersByDeskKey.get(
+                          `${desk.environmentId}:${desk.providerInstanceId}`,
+                        ) ?? {
+                          displayName: String(desk.providerInstanceId),
+                          petKind: "generic" as const,
+                        };
+                        const baseAriaLabel = gt`${{ title: desk.title }}, ${{ provider: provider.displayName }}, ${{ status: statusWord }}`;
+                        const helperLabel =
+                          desk.helpers === null
+                            ? null
+                            : gt`+${{ count: desk.helpers.count }} ${{ state: resolve(HELPER_STATE_LABELS[desk.helpers.state]) }}`;
+                        return (
+                          <OfficeDeskCard
+                            key={`${desk.environmentId}:${desk.threadId}`}
+                            desk={desk}
+                            petKind={provider.petKind}
+                            providerName={provider.displayName}
+                            statusWord={statusWord}
+                            helperLabel={helperLabel}
+                            dimmed={search.active && !desk.matchesQuery}
+                            highlighted={search.active && desk.matchesQuery}
+                            ariaLabel={
+                              helperLabel === null
+                                ? baseAriaLabel
+                                : gt`${{ base: baseAriaLabel }}, ${{ helpers: helperLabel }}`
+                            }
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function OfficeHeader({
+  counts,
+  needsYouOnly,
+  onNeedsYouOnlyChange,
+}: {
+  readonly counts: OfficeCounts;
+  readonly needsYouOnly: boolean;
+  readonly onNeedsYouOnlyChange: (pressed: boolean) => void;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  return (
+    <div className="border-b">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          {HEADER_STATUS_ORDER.map((status) => (
+            <span key={status}>
+              <span className="font-medium text-foreground tabular-nums">{counts[status]}</span>{" "}
+              {resolve(STATUS_LABELS[status])}
+            </span>
+          ))}
+        </div>
+        <div className="ms-auto">
+          <Toggle
+            variant="pill"
+            size="sm"
+            pressed={needsYouOnly}
+            onPressedChange={onNeedsYouOnlyChange}
+          >
+            {gt`${plural(
+              { count: counts.needsYou },
+              {
+                one: part`${{ count: counts.needsYou }} needs you`,
+                other: part`${{ count: counts.needsYou }} need you`,
+              },
+            )}`}
+          </Toggle>
+        </div>
       </div>
     </div>
   );

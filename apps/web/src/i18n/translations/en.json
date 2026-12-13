@@ -23157,6 +23157,11 @@
   "153dca26049e2574": "Finished",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
   "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "No one needs you",
+  "1b464229db96bf93": "Nothing is waiting on you right now.",
+  "eb61a3b5f74c6a29": [
+    ["count", "plural", { "one": [["count"], " needs you"], "other": [["count"], " need you"] }]
+  ],
   "cedddcced5551c09": "Find staff",
   "48149f26fdaf931f": "Clear find staff",
   "63b9ba32c0cb422e": [["matches"], " of ", ["total"]]

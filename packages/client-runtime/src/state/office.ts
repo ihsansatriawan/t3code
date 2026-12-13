@@ -147,8 +147,12 @@ export interface OfficeSection {
   readonly floors: ReadonlyArray<OfficeFloor>;
 }
 
+export type OfficeCounts = Record<OfficeStatus, number>;
+
 export interface OfficeModel {
   readonly sections: ReadonlyArray<OfficeSection>;
+  /** Live desk counts per status across every section (the unfiltered set). */
+  readonly counts: OfficeCounts;
   /**
    * Whether to render Environment section headers. A single-Environment user
    * gets no section chrome; a multi-Environment user always sees which machine
@@ -325,10 +329,29 @@ interface DeskWithActivity {
   readonly activityMs: number;
 }
 
+/**
+ * The Needs-you view of a model: floors and sections without a Needs-you desk
+ * are dropped, while `counts` describes the unfiltered office either way.
+ */
+export function filterOfficeToNeedsYou(model: OfficeModel): OfficeModel {
+  const sections = model.sections.flatMap((section) => {
+    const floors = section.floors.flatMap((floor) => {
+      const desks = floor.desks.filter((desk) => desk.status === "needsYou");
+      return desks.length === 0 ? [] : [{ ...floor, desks }];
+    });
+    return floors.length === 0 ? [] : [{ ...section, floors }];
+  });
+  return { ...model, sections };
+}
+
 export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
   const nowMs = Date.parse(input.now);
   if (Number.isNaN(nowMs)) {
-    return { sections: [], showEnvironmentHeaders: input.environments.length > 1 };
+    return {
+      sections: [],
+      counts: { needsYou: 0, working: 0, shipped: 0, onBreak: 0 },
+      showEnvironmentHeaders: input.environments.length > 1,
+    };
   }
 
   const listed = filterVisibleThreadListThreads(input.threads, {
@@ -467,8 +490,18 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
     floorsByEnvironment.delete(String(floor.environmentId));
   }
 
+  // Count the desks that actually rendered, so the header can never disagree
+  // with the screen (helper promotion included).
+  const counts: OfficeCounts = { needsYou: 0, working: 0, shipped: 0, onBreak: 0 };
+  for (const section of sections) {
+    for (const floor of section.floors) {
+      for (const desk of floor.desks) counts[desk.status] += 1;
+    }
+  }
+
   return {
     sections,
+    counts,
     showEnvironmentHeaders: sections.length > 1 || input.environments.length > 1,
   };
 }
