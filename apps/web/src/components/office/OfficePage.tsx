@@ -1,0 +1,236 @@
+import {
+  deriveOffice,
+  type OfficeDesk,
+  type OfficeStatus,
+} from "@t3tools/client-runtime/state/office";
+import {
+  scopeProjectRef,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { msg, T, useGT, useMessages } from "gt-react";
+
+import { isElectron } from "~/env";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
+import { deriveProviderEntriesByEnvironment } from "~/providerInstances";
+import { useDelegatedUnderParent, useProjects, useVisibleThreadShells } from "~/state/entities";
+import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { useUiStateStore } from "~/uiStateStore";
+
+import { resolveThreadLastVisitedAt, sortScopedProjectsForSidebar } from "../Sidebar.logic";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { SidebarInset } from "../ui/sidebar";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { cn } from "~/lib/utils";
+
+const STATUS_LABELS = {
+  working: msg("Working"),
+  needsYou: msg("Needs you"),
+  shipped: msg("Shipped"),
+  onBreak: msg("On break"),
+};
+
+const STATUS_BADGE_VARIANT: Record<OfficeStatus, "info" | "warning" | "success" | "label"> = {
+  working: "info",
+  needsYou: "warning",
+  shipped: "success",
+  onBreak: "label",
+};
+
+export function OfficePage() {
+  const officeEnabled = useClientSettings((settings) => settings.officeEnabled);
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <WorkspacePageHeader electron={isElectron} className="border-b">
+        <h1 className="truncate text-sm font-medium">
+          <T>Office</T>
+        </h1>
+      </WorkspacePageHeader>
+      {officeEnabled ? <OfficeLive /> : <OfficeOff />}
+    </SidebarInset>
+  );
+}
+
+function OfficeOff() {
+  return (
+    <Empty className="flex-1">
+      <EmptyHeader>
+        <EmptyTitle>
+          <T>Office is off</T>
+        </EmptyTitle>
+        <EmptyDescription>
+          <T>
+            Turn it on in{" "}
+            <Link to="/settings/labs" className="underline underline-offset-2">
+              Settings → Labs
+            </Link>
+            .
+          </T>
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function OfficeLive() {
+  const gt = useGT();
+  const resolve = useMessages();
+  const threads = useVisibleThreadShells();
+  const projects = useProjects();
+  const { environments } = useEnvironments();
+  const providersByEnvironment = useEnvironmentProviders();
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const localVisitedById = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const now = useNowMinute();
+  const startNewThread = useNewThreadHandler();
+  const navigate = useNavigate({ from: "/office" });
+
+  const model = deriveOffice({
+    threads: threads.map((thread) => ({
+      ...thread,
+      lastVisitedAt: resolveThreadLastVisitedAt(
+        thread.lastVisitedAt,
+        localVisitedById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
+      ),
+    })),
+    projects,
+    environments: environments.map((environment) => ({
+      environmentId: environment.environmentId,
+      label: environment.label,
+    })),
+    now,
+    delegatedUnderParent,
+  });
+
+  const providerNames = new Map<string, string>();
+  for (const [environmentId, entries] of deriveProviderEntriesByEnvironment(
+    providersByEnvironment,
+  )) {
+    for (const [instanceId, entry] of entries) {
+      providerNames.set(`${environmentId}:${instanceId}`, entry.displayName);
+    }
+  }
+
+  const mostRecentProject =
+    sortScopedProjectsForSidebar(
+      projects.filter((project) => project.archivedAt == null),
+      threads,
+      "updated_at",
+    )[0] ?? null;
+
+  if (model.sections.length === 0) {
+    return (
+      <Empty className="flex-1">
+        <EmptyHeader>
+          <EmptyTitle>
+            <T>No agents at work</T>
+          </EmptyTitle>
+          <EmptyDescription>
+            <T>
+              Nothing is live right now. Desks appear here while a thread is working, waiting on
+              you, or freshly finished.
+            </T>
+          </EmptyDescription>
+          <div className="mt-5 flex justify-center">
+            <Button
+              size="sm"
+              onClick={() => {
+                void (mostRecentProject === null
+                  ? navigate({ to: "/" })
+                  : startNewThread(
+                      scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id),
+                    ));
+              }}
+            >
+              <T>Start a new thread</T>
+            </Button>
+          </div>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 p-6">
+        {model.sections.map((section) => (
+          <section key={section.environmentId} aria-label={section.label}>
+            <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              {section.label}
+            </h2>
+            <div className="mt-4 flex flex-col gap-8">
+              {section.floors.map((floor) => (
+                <div key={`${floor.environmentId}:${floor.projectId}`}>
+                  <h3 className="text-sm font-medium">{floor.title}</h3>
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    {floor.desks.map((desk) => {
+                      const statusWord = resolve(STATUS_LABELS[desk.status]);
+                      const providerName =
+                        providerNames.get(`${desk.environmentId}:${desk.providerInstanceId}`) ??
+                        null;
+                      return (
+                        <OfficeDeskCard
+                          key={`${desk.environmentId}:${desk.threadId}`}
+                          desk={desk}
+                          providerName={providerName}
+                          statusWord={statusWord}
+                          ariaLabel={
+                            providerName === null
+                              ? gt`${{ title: desk.title }}, ${{ status: statusWord }}`
+                              : gt`${{ title: desk.title }}, ${{ provider: providerName }}, ${{ status: statusWord }}`
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function OfficeDeskCard({
+  desk,
+  providerName,
+  statusWord,
+  ariaLabel,
+}: {
+  readonly desk: OfficeDesk;
+  readonly providerName: string | null;
+  readonly statusWord: string;
+  readonly ariaLabel: string;
+}) {
+  return (
+    <Link
+      to="/$environmentId/$threadId"
+      params={buildThreadRouteParams(scopeThreadRef(desk.environmentId, desk.threadId))}
+      aria-label={ariaLabel}
+      className={cn(
+        "flex w-60 shrink-0 flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-sm/5 outline-none",
+        "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "hover:bg-accent/40",
+      )}
+    >
+      <span className="truncate text-sm font-medium">{desk.title}</span>
+      {providerName === null ? null : (
+        <span className="truncate text-xs text-muted-foreground">{providerName}</span>
+      )}
+      <span>
+        <Badge variant={STATUS_BADGE_VARIANT[desk.status]} size="sm">
+          {statusWord}
+        </Badge>
+      </span>
+    </Link>
+  );
+}

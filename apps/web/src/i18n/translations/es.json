@@ -23439,5 +23439,20 @@
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " en caché"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Salida: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Ninguna opción seleccionada"
+  "eaf3beb8101eccd9": "Ninguna opción seleccionada",
+  "09ab402b0fe46596": "Abrir la oficina",
+  "4b4347a583a51a97": "Te necesita",
+  "c543324cf83495f8": "Terminado",
+  "6bbab773a336a116": "En pausa",
+  "8a0fba7521105a00": [["title"], ", ", ["status"]],
+  "099dea4dea251e4c": [["title"], ", ", ["provider"], ", ", ["status"]],
+  "5d8145873376569f": "Oficina",
+  "28cecabf922c69fc": "La oficina está desactivada",
+  "4f17ff31b510742a": ["Actívala en", " ", { "t": "Link", "i": 1, "c": "Ajustes → Labs" }, "."],
+  "2025b26169076009": "No hay agentes trabajando",
+  "dfe9c7a7e61c55f3": "Nada está activo ahora mismo. Los escritorios aparecen aquí mientras un hilo trabaja, te espera o acaba de terminar.",
+  "756a5e6f507f0217": "Iniciar un nuevo hilo",
+  "ae9cf99359180787": "Consulta los hilos en directo como escritorios en la oficina, agrupados por proyecto: quién trabaja, quién te necesita y quién acaba de terminar. Solo lectura; abrir un escritorio abre su hilo.",
+  "6d8c1a8a7407c7a3": "Oficina",
+  "76a837b4f349238d": "beta oficina escritorios hilos en directo agentes trabajando te necesita terminado planta"
 }
