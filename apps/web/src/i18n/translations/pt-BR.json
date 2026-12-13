@@ -23471,5 +23471,14 @@
   "76a837b4f349238d": "beta escritório mesas threads ao vivo agentes trabalhando precisa de você concluído andar",
   "153dca26049e2574": "Terminou",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
-  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Ninguém precisa de você",
+  "1b464229db96bf93": "Nada está esperando por você agora.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " precisa de você"], "other": [["count"], " precisam de você"] }
+    ]
+  ]
 }

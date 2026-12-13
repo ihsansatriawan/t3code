@@ -23157,5 +23157,10 @@
   "76a837b4f349238d": "beta office desks live threads agents working needs you shipped floor",
   "153dca26049e2574": "Finished",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
-  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "No one needs you",
+  "1b464229db96bf93": "Nothing is waiting on you right now.",
+  "eb61a3b5f74c6a29": [
+    ["count", "plural", { "one": [["count"], " needs you"], "other": [["count"], " need you"] }]
+  ]
 }

@@ -25107,5 +25107,19 @@
   "76a837b4f349238d": "beta biuro biurka aktywne wątki agenci praca potrzebuje cię zakończono piętro",
   "153dca26049e2574": "Zakończono",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
-  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Nikt cię nie potrzebuje",
+  "1b464229db96bf93": "Nic teraz na ciebie nie czeka.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " osoby cię potrzebują"],
+        "many": [["count"], " osób cię potrzebuje"],
+        "one": [["count"], " osoba cię potrzebuje"],
+        "other": [["count"], " osoby cię potrzebują"]
+      }
+    ]
+  ]
 }

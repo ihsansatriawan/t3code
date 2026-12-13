@@ -2,7 +2,13 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
-import { deriveOffice, resolveOfficeThreadStatus, type OfficeThreadInput } from "./office.ts";
+import {
+  deriveOffice,
+  filterOfficeToNeedsYou,
+  resolveOfficeThreadStatus,
+  type OfficeModel,
+  type OfficeThreadInput,
+} from "./office.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
 const otherEnvironmentId = EnvironmentId.make("environment-2");
@@ -85,6 +91,10 @@ function desksOf(threads: ReadonlyArray<OfficeThreadInput>) {
   return deriveOffice({ threads, projects, environments, now }).sections.flatMap((section) =>
     section.floors.flatMap((floor) => floor.desks.map((desk) => ({ floor, desk }))),
   );
+}
+
+function allDesksOf(model: OfficeModel) {
+  return model.sections.flatMap((section) => section.floors.flatMap((floor) => floor.desks));
 }
 
 function helperThread(
@@ -633,5 +643,125 @@ describe("deriveOffice helpers", () => {
       helperThread("child", "parent", { runtime: runningRuntime() }),
     ]);
     expect(desks[0]?.desk.helpers).toEqual({ count: 1, state: "working" });
+  });
+});
+
+describe("deriveOffice counts", () => {
+  it("counts each status across the desks it renders", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("working", { runtime: runningRuntime() }),
+        makeThread("needs-you", { projectId: otherProjectId, hasPendingUserInput: true }),
+        makeThread("shipped", { latestRun: latestRun("completed") }),
+        makeThread("break", { lastVisitedAt: now }),
+        // Threads with no desk never reach the counts.
+        makeThread("stale", { updatedAt: "2026-06-01T00:00:00.000Z", lastVisitedAt: now }),
+        makeThread("archived-needs-you", { archivedAt: now, hasPendingApprovals: true }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(model.counts).toEqual({ needsYou: 1, working: 1, shipped: 1, onBreak: 1 });
+    const total =
+      model.counts.needsYou + model.counts.working + model.counts.shipped + model.counts.onBreak;
+    expect(total).toBe(allDesksOf(model).length);
+  });
+
+  it("counts a parent as Working once busy helpers lift it out of On break", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("parent"),
+        helperThread("child", "parent", { runtime: runningRuntime() }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(allDesksOf(model).map((desk) => desk.status)).toEqual(["working"]);
+    expect(model.counts).toEqual({ needsYou: 0, working: 1, shipped: 0, onBreak: 0 });
+  });
+
+  it("derives live counts from the current threads", () => {
+    const waiting = deriveOffice({
+      threads: [makeThread("a", { hasPendingApprovals: true })],
+      projects,
+      environments,
+      now,
+    });
+    expect(waiting.counts).toEqual({ needsYou: 1, working: 0, shipped: 0, onBreak: 0 });
+
+    const cleared = deriveOffice({
+      threads: [makeThread("a", { lastVisitedAt: now })],
+      projects,
+      environments,
+      now,
+    });
+    expect(cleared.counts).toEqual({ needsYou: 0, working: 0, shipped: 0, onBreak: 1 });
+  });
+
+  it("reports zero counts when the clock is unparseable", () => {
+    const model = deriveOffice({
+      threads: [makeThread("a", { hasPendingApprovals: true })],
+      projects,
+      environments,
+      now: "not-a-timestamp",
+    });
+    expect(model.sections).toEqual([]);
+    expect(model.counts).toEqual({ needsYou: 0, working: 0, shipped: 0, onBreak: 0 });
+  });
+});
+
+describe("filterOfficeToNeedsYou", () => {
+  const threads = [
+    makeThread("working", { runtime: runningRuntime() }),
+    makeThread("needs-you", { projectId: otherProjectId, hasPendingUserInput: true }),
+    makeThread("shipped", { latestRun: latestRun("completed") }),
+    makeThread("break", { lastVisitedAt: now }),
+  ];
+
+  function model() {
+    return deriveOffice({ threads, projects, environments, now });
+  }
+
+  it("keeps only Needs-you desks, and drops empty floors and sections", () => {
+    const filtered = filterOfficeToNeedsYou(model());
+    expect(allDesksOf(filtered).map((desk) => desk.status)).toEqual(["needsYou"]);
+    expect(allDesksOf(filtered)).toHaveLength(1);
+    expect(filtered.sections).toHaveLength(1);
+    expect(filtered.sections[0]?.floors.map((floor) => floor.projectId)).toEqual([otherProjectId]);
+  });
+
+  it("carries the unfiltered counts and section headers through unchanged", () => {
+    const unfiltered = model();
+    const filtered = filterOfficeToNeedsYou(unfiltered);
+    expect(filtered.counts).toEqual(unfiltered.counts);
+    expect(filtered.counts).toEqual({ needsYou: 1, working: 1, shipped: 1, onBreak: 1 });
+    expect(filtered.showEnvironmentHeaders).toBe(unfiltered.showEnvironmentHeaders);
+    // Filtering is a view over the same desks, never a second derivation.
+    const floorCount = (model: OfficeModel) =>
+      model.sections.reduce((sum, section) => sum + section.floors.length, 0);
+    expect(floorCount(unfiltered)).toBeGreaterThan(floorCount(filtered));
+  });
+
+  it("filters an office with no Needs-you desk to nothing while keeping its counts", () => {
+    const unfiltered = deriveOffice({
+      threads: [makeThread("working", { runtime: runningRuntime() })],
+      projects,
+      environments,
+      now,
+    });
+    const filtered = filterOfficeToNeedsYou(unfiltered);
+    expect(filtered.sections).toEqual([]);
+    expect(filtered.counts).toEqual({ needsYou: 0, working: 1, shipped: 0, onBreak: 0 });
+  });
+
+  it("does not mutate the source model", () => {
+    const unfiltered = model();
+    const sectionsBefore = unfiltered.sections;
+    const desksBefore = allDesksOf(unfiltered);
+    filterOfficeToNeedsYou(unfiltered);
+    expect(unfiltered.sections).toBe(sectionsBefore);
+    expect(allDesksOf(unfiltered)).toEqual(desksBefore);
   });
 });

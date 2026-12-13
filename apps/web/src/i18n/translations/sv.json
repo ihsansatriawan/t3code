@@ -23303,5 +23303,14 @@
   "76a837b4f349238d": "beta kontor skrivbord live trådar agenter arbetar behöver dig klar våning",
   "153dca26049e2574": "Klar",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
-  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "57d720d1b66fc820": "Ingen behöver dig",
+  "1b464229db96bf93": "Inget väntar på dig just nu.",
+  "eb61a3b5f74c6a29": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " behöver dig"], "other": [["count"], " behöver dig"] }
+    ]
+  ]
 }
