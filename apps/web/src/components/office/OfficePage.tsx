@@ -3,6 +3,7 @@ import {
   filterOfficeToNeedsYou,
   officeDeskKey,
   officeDeskStatuses,
+  officeProviderKey,
   resolveOfficePetKind,
   resolveOfficeShippedTransitions,
   searchOffice,
@@ -17,6 +18,7 @@ import {
 import {
   scopeProjectRef,
   scopeThreadRef,
+  scopedProjectKey,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -41,6 +43,7 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SidebarInset } from "../ui/sidebar";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle } from "../ui/toggle";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ProviderPet } from "./ProviderPet";
@@ -53,23 +56,22 @@ const STATUS_LABELS = {
   onBreak: msg("On break"),
 };
 
-const STATUS_BADGE_VARIANT: Record<OfficeStatus, "info" | "warning" | "success" | "label"> = {
+const BADGE_TONE: Record<
+  OfficeStatus | OfficeHelperState,
+  "info" | "warning" | "success" | "label"
+> = {
   working: "info",
   needsYou: "warning",
   shipped: "success",
   onBreak: "label",
+  waiting: "warning",
+  finished: "label",
 };
 
 const HELPER_STATE_LABELS: Record<OfficeHelperState, string | Msg> = {
   working: msg("Working"),
   waiting: msg("Waiting"),
   finished: msg("Finished"),
-};
-
-const HELPER_BADGE_VARIANT: Record<OfficeHelperState, "info" | "warning" | "success" | "label"> = {
-  working: "info",
-  waiting: "warning",
-  finished: "label",
 };
 
 export function OfficePage() {
@@ -151,21 +153,18 @@ function OfficeLive() {
   });
   const { sparkled: sparkledDeskKeys, dismissSparkle } = useShippedSparkles(model, reducedMotion);
 
-  const providersByDeskKey = new Map<
+  const providerEntries = new Map<
     string,
     { readonly displayName: string; readonly petKind: OfficePetKind }
   >();
-  const providerNames = new Map<string, string>();
   for (const [environmentId, entries] of deriveProviderEntriesByEnvironment(
     providersByEnvironment,
   )) {
     for (const [instanceId, entry] of entries) {
-      const deskKey = `${environmentId}:${instanceId}`;
-      providersByDeskKey.set(deskKey, {
+      providerEntries.set(officeProviderKey({ environmentId, providerInstanceId: instanceId }), {
         displayName: entry.displayName,
         petKind: resolveOfficePetKind(entry),
       });
-      providerNames.set(deskKey, entry.displayName);
     }
   }
 
@@ -188,7 +187,11 @@ function OfficeLive() {
   const visibleModel = needsYouOnly ? filterOfficeToNeedsYou(model) : model;
   // Search runs last, over whatever the Needs-you filter left, so its count
   // describes the desks on screen and never drops one from the layout.
-  const { sections, search } = searchOffice(visibleModel, { query, statusWords, providerNames });
+  const { sections, search } = searchOffice(visibleModel, {
+    query,
+    statusWords,
+    providers: providerEntries,
+  });
   const header = (
     <OfficeHeader
       counts={model.counts}
@@ -313,15 +316,15 @@ function OfficeLive() {
               ) : null}
               <div className={cn("flex flex-col gap-8", model.showEnvironmentHeaders && "mt-4")}>
                 {section.floors.map((floor) => (
-                  <div key={`${floor.environmentId}:${floor.projectId}`}>
+                  <div
+                    key={scopedProjectKey(scopeProjectRef(floor.environmentId, floor.projectId))}
+                  >
                     <h3 className="text-sm font-medium">{floor.title}</h3>
                     <div className="mt-3 flex flex-wrap gap-3">
                       {floor.desks.map((desk) => {
                         const deskKey = officeDeskKey(desk);
                         const statusWord = resolve(STATUS_LABELS[desk.status]);
-                        const provider = providersByDeskKey.get(
-                          `${desk.environmentId}:${desk.providerInstanceId}`,
-                        ) ?? {
+                        const provider = providerEntries.get(officeProviderKey(desk)) ?? {
                           displayName: String(desk.providerInstanceId),
                           petKind: "generic" as const,
                         };
@@ -421,7 +424,6 @@ function useShippedSparkles(model: OfficeModel, reducedMotion: boolean) {
     const current = officeDeskStatuses(model);
     const previous = previousStatuses.current;
     previousStatuses.current = current;
-    if (previous === null) return;
     const transitions = resolveOfficeShippedTransitions({ previous, current, reducedMotion });
     if (transitions.size > 0) setSparkled(transitions);
   }, [model, reducedMotion]);
@@ -478,6 +480,8 @@ function OfficeDeskCard({
   readonly highlighted: boolean;
 }) {
   const helperState = desk.helpers?.state ?? null;
+  // Dimming the content, never the card, so the focus ring composites at full strength.
+  const contentTone = dimmed ? "opacity-40" : null;
   return (
     <Link
       to="/$environmentId/$threadId"
@@ -487,25 +491,29 @@ function OfficeDeskCard({
         "relative flex w-60 shrink-0 flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-sm/5 outline-none",
         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         "hover:bg-accent/40",
-        // Ring and opacity only: a dimmed desk keeps its slot and its border width.
-        dimmed && "opacity-40",
         highlighted && "border-ring/60 bg-accent/30 ring-1 ring-ring/50",
       )}
     >
       {sparkled ? <DeskSparkle onEnd={onSparkleEnd} /> : null}
-      <div className="flex min-w-0 items-start gap-3">
+      <div className={cn("flex min-w-0 items-start gap-3", contentTone)}>
         <ProviderPet kind={petKind} />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-sm font-medium">{desk.title}</span>
+          {/* The nameplate truncates, so hover reveals the full thread title. */}
+          <SharedTooltipTrigger
+            render={<span className="truncate text-sm font-medium" />}
+            label={desk.title}
+          >
+            {desk.title}
+          </SharedTooltipTrigger>
           <span className="truncate text-xs text-muted-foreground">{providerName}</span>
         </div>
       </div>
-      <span className="flex flex-wrap items-center gap-1.5">
-        <Badge variant={STATUS_BADGE_VARIANT[desk.status]} size="sm">
+      <span className={cn("flex flex-wrap items-center gap-1.5", contentTone)}>
+        <Badge variant={BADGE_TONE[desk.status]} size="sm">
           {statusWord}
         </Badge>
         {helperLabel === null || helperState === null ? null : (
-          <Badge variant={HELPER_BADGE_VARIANT[helperState]} size="sm">
+          <Badge variant={BADGE_TONE[helperState]} size="sm">
             {helperLabel}
           </Badge>
         )}
