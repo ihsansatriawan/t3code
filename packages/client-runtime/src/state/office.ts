@@ -5,6 +5,8 @@ import {
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { foldWords } from "@t3tools/shared/paletteSearch";
+import { foldLatinDiacritics } from "@t3tools/shared/path";
 
 import {
   threadRuntimeIsActive,
@@ -68,6 +70,8 @@ export interface OfficeDesk {
   readonly activityAt: string | null;
   /** Helpers aggregated onto this desk; `null` when the thread has none. */
   readonly helpers: OfficeHelperSummary | null;
+  /** Whether the active search query leaves this desk dimmed; it still renders in place. */
+  readonly matchesQuery: boolean;
 }
 
 export interface OfficeFloor {
@@ -318,6 +322,7 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
       status,
       activityAt: activity.at,
       helpers,
+      matchesQuery: true,
     };
     const key = `${thread.environmentId}:${thread.projectId}`;
     let entry = floorsByKey.get(key);
@@ -407,5 +412,88 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
   return {
     sections,
     showEnvironmentHeaders: sections.length > 1 || input.environments.length > 1,
+  };
+}
+
+export type OfficeSearchStatusWords = Readonly<Record<OfficeStatus, ReadonlyArray<string>>>;
+
+export interface OfficeSearchInput {
+  readonly query: string;
+  /** Each status's words in the active UI language and in English; either one matches. */
+  readonly statusWords: OfficeSearchStatusWords;
+  /** Provider display names keyed `${environmentId}:${providerInstanceId}`. */
+  readonly providerNames?: ReadonlyMap<string, string> | undefined;
+}
+
+export interface OfficeDeskRef {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}
+
+export interface OfficeSearchState {
+  /** False for a query with no words, which dims nothing and navigates nowhere. */
+  readonly active: boolean;
+  readonly matchCount: number;
+  readonly totalCount: number;
+  readonly firstMatch: OfficeDeskRef | null;
+}
+
+export interface OfficeSearchResult {
+  /** The same Floors and desks in the same order, each flagged with `matchesQuery`. */
+  readonly sections: ReadonlyArray<OfficeSection>;
+  readonly search: OfficeSearchState;
+}
+
+function foldField(value: string): string {
+  return foldWords(foldLatinDiacritics(value));
+}
+
+function deskMatchesQuery(
+  desk: OfficeDesk,
+  floorTitle: string,
+  words: ReadonlyArray<string>,
+  input: OfficeSearchInput,
+): boolean {
+  const fields = [
+    desk.title,
+    floorTitle,
+    input.providerNames?.get(`${desk.environmentId}:${desk.providerInstanceId}`) ?? "",
+    ...input.statusWords[desk.status],
+  ].map(foldField);
+  return words.every((word) => fields.some((field) => field.includes(word)));
+}
+
+/**
+ * Dims, never removes: every desk keeps its slot so nothing shifts while typing.
+ * A desk matches when each query word appears in its title, Floor, Provider, or
+ * one of its status words (the UI language's and English).
+ */
+export function searchOffice(model: OfficeModel, input: OfficeSearchInput): OfficeSearchResult {
+  const words = foldWords(foldLatinDiacritics(input.query))
+    .split(" ")
+    .filter((word) => word.length > 0);
+  let matchCount = 0;
+  let totalCount = 0;
+  let firstMatch: OfficeDeskRef | null = null;
+  const sections = model.sections.map((section) => ({
+    ...section,
+    floors: section.floors.map((floor) => ({
+      ...floor,
+      desks: floor.desks.map((desk) => {
+        totalCount += 1;
+        const matchesQuery =
+          words.length === 0 || deskMatchesQuery(desk, floor.title, words, input);
+        if (matchesQuery) matchCount += 1;
+        // An empty query dims nothing, so Enter has nothing to open.
+        if (matchesQuery && words.length > 0) {
+          firstMatch ??= { environmentId: desk.environmentId, threadId: desk.threadId };
+        }
+        return { ...desk, matchesQuery };
+      }),
+    })),
+  }));
+  return {
+    sections,
+    search: { active: words.length > 0, matchCount, totalCount, firstMatch },
   };
 }

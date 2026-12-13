@@ -1,7 +1,9 @@
 import {
   deriveOffice,
+  searchOffice,
   type OfficeDesk,
   type OfficeHelperState,
+  type OfficeSearchStatusWords,
   type OfficeStatus,
 } from "@t3tools/client-runtime/state/office";
 import {
@@ -11,6 +13,8 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
+import { SearchIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 
 import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
@@ -26,6 +30,7 @@ import { resolveThreadLastVisitedAt, sortScopedProjectsForSidebar } from "../Sid
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "~/lib/utils";
@@ -104,6 +109,7 @@ function OfficeLive() {
   const now = useNowMinute();
   const startNewThread = useNewThreadHandler();
   const navigate = useNavigate({ from: "/office" });
+  const [query, setQuery] = useState("");
 
   const model = deriveOffice({
     threads: threads.map((thread) => ({
@@ -130,6 +136,15 @@ function OfficeLive() {
       providerNames.set(`${environmentId}:${instanceId}`, entry.displayName);
     }
   }
+
+  const statusWords: OfficeSearchStatusWords = {
+    working: [STATUS_LABELS.working, resolve(STATUS_LABELS.working)],
+    needsYou: [STATUS_LABELS.needsYou, resolve(STATUS_LABELS.needsYou)],
+    shipped: [STATUS_LABELS.shipped, resolve(STATUS_LABELS.shipped)],
+    onBreak: [STATUS_LABELS.onBreak, resolve(STATUS_LABELS.onBreak)],
+  };
+  // Never filter non-matches out of the layout: dimming keeps every desk's slot.
+  const { sections, search } = searchOffice(model, { query, statusWords, providerNames });
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
@@ -173,7 +188,53 @@ function OfficeLive() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 p-6">
-        {model.sections.map((section) => (
+        <div className="flex min-w-0 items-center gap-3">
+          <InputGroup className="max-w-64">
+            <InputGroupAddon>
+              <SearchIcon aria-hidden className="size-3.5" />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              size="sm"
+              value={query}
+              placeholder={gt`Find staff`}
+              aria-label={gt`Find staff`}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || search.firstMatch === null) return;
+                event.preventDefault();
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(
+                    scopeThreadRef(search.firstMatch.environmentId, search.firstMatch.threadId),
+                  ),
+                });
+              }}
+            />
+            {query.length > 0 ? (
+              <InputGroupAddon align="inline-end" inset="pill">
+                <Button
+                  type="button"
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  aria-label={gt`Clear find staff`}
+                  onClick={() => setQuery("")}
+                >
+                  <XIcon className="size-3" />
+                </Button>
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
+          {search.active ? (
+            <p
+              className="whitespace-nowrap text-xs text-muted-foreground tabular-nums"
+              aria-live="polite"
+            >
+              {gt`${{ matches: String(search.matchCount) }} of ${{ total: String(search.totalCount) }}`}
+            </p>
+          ) : null}
+        </div>
+        {sections.map((section) => (
           <section
             key={section.environmentId}
             aria-label={model.showEnvironmentHeaders ? section.label : undefined}
@@ -208,6 +269,8 @@ function OfficeLive() {
                           providerName={providerName}
                           statusWord={statusWord}
                           helperLabel={helperLabel}
+                          dimmed={search.active && !desk.matchesQuery}
+                          highlighted={search.active && desk.matchesQuery}
                           ariaLabel={
                             helperLabel === null
                               ? baseAriaLabel
@@ -233,12 +296,16 @@ function OfficeDeskCard({
   statusWord,
   helperLabel,
   ariaLabel,
+  dimmed,
+  highlighted,
 }: {
   readonly desk: OfficeDesk;
   readonly providerName: string | null;
   readonly statusWord: string;
   readonly helperLabel: string | null;
   readonly ariaLabel: string;
+  readonly dimmed: boolean;
+  readonly highlighted: boolean;
 }) {
   const helperState = desk.helpers?.state ?? null;
   return (
@@ -250,6 +317,9 @@ function OfficeDeskCard({
         "flex w-60 shrink-0 flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-sm/5 outline-none",
         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         "hover:bg-accent/40",
+        // Ring and opacity only: a dimmed desk keeps its slot and its border width.
+        dimmed && "opacity-40",
+        highlighted && "border-ring/60 bg-accent/30 ring-1 ring-ring/50",
       )}
     >
       <span className="truncate text-sm font-medium">{desk.title}</span>

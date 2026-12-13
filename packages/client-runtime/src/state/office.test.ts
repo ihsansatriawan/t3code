@@ -2,7 +2,14 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
-import { deriveOffice, resolveOfficeThreadStatus, type OfficeThreadInput } from "./office.ts";
+import {
+  deriveOffice,
+  resolveOfficeThreadStatus,
+  searchOffice,
+  type OfficeModel,
+  type OfficeStatus,
+  type OfficeThreadInput,
+} from "./office.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
 const otherEnvironmentId = EnvironmentId.make("environment-2");
@@ -633,5 +640,107 @@ describe("deriveOffice helpers", () => {
       helperThread("child", "parent", { runtime: runningRuntime() }),
     ]);
     expect(desks[0]?.desk.helpers).toEqual({ count: 1, state: "working" });
+  });
+});
+
+describe("searchOffice", () => {
+  const statusWords: Record<OfficeStatus, ReadonlyArray<string>> = {
+    working: ["Arbeitet", "Working"],
+    needsYou: ["Braucht dich", "Needs you"],
+    shipped: ["Geliefert", "Shipped"],
+    onBreak: ["Pause", "On break"],
+  };
+  const providerNames = new Map([
+    [`${environmentId}:${ProviderInstanceId.make("claudeAgent")}`, "Claude"],
+  ]);
+
+  function officeModel() {
+    return deriveOffice({
+      threads: [
+        makeThread("working", { title: "Fix login flow", runtime: runningRuntime() }),
+        makeThread("shipped", {
+          title: "Review sidebar",
+          projectId: otherProjectId,
+          latestRun: latestRun("completed"),
+        }),
+        makeThread("break", {
+          title: "Café parser",
+          projectId: thirdProjectId,
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+  }
+
+  function search(query: string, model: OfficeModel = officeModel()) {
+    const result = searchOffice(model, { query, statusWords, providerNames });
+    return {
+      ...result,
+      desks: result.sections.flatMap((section) => section.floors.flatMap((floor) => floor.desks)),
+    };
+  }
+
+  function matchingThreadIds(query: string, model?: OfficeModel) {
+    return search(query, model)
+      .desks.filter((desk) => desk.matchesQuery)
+      .map((desk) => String(desk.threadId));
+  }
+
+  it.each(["", "   "])("the empty query %j matches every desk and navigates nowhere", (query) => {
+    const { desks, search: state } = search(query);
+    expect(state).toEqual({ active: false, matchCount: 3, totalCount: 3, firstMatch: null });
+    expect(desks.map((desk) => desk.matchesQuery)).toEqual([true, true, true]);
+  });
+
+  it("matches only desks holding every query word across title, Floor, Provider, or status", () => {
+    expect(matchingThreadIds("fix alpha")).toEqual(["working"]);
+    expect(matchingThreadIds("cafe claude pause")).toEqual(["break"]);
+    expect(matchingThreadIds("fix sidebar")).toEqual([]);
+  });
+
+  it("matches status words in the UI language and in English", () => {
+    expect(matchingThreadIds("arbeitet")).toEqual(["working"]);
+    expect(matchingThreadIds("WORKING")).toEqual(["working"]);
+    expect(matchingThreadIds("gELiefert")).toEqual(["shipped"]);
+    expect(matchingThreadIds("on break")).toEqual(["break"]);
+  });
+
+  it("folds case and diacritics in the query and in the fields", () => {
+    expect(matchingThreadIds("CAFÉ parser")).toEqual(["break"]);
+    expect(matchingThreadIds("review")).toEqual(["shipped"]);
+  });
+
+  it("keeps every desk in place, counts the matches, and names the first one", () => {
+    const model = officeModel();
+    const { desks, search: state } = search("fix alpha", model);
+    const before = model.sections.flatMap((section) =>
+      section.floors.flatMap((floor) => floor.desks),
+    );
+    expect(desks.map((desk) => `${desk.environmentId}:${desk.threadId}`)).toEqual(
+      before.map((desk) => `${desk.environmentId}:${desk.threadId}`),
+    );
+    expect(desks.map((desk) => desk.matchesQuery)).toEqual([true, false, false]);
+    expect(state).toEqual({
+      active: true,
+      matchCount: 1,
+      totalCount: 3,
+      firstMatch: { environmentId, threadId: ThreadId.make("working") },
+    });
+  });
+
+  it("takes the first match in desk order, not the first thread in the list", () => {
+    const model = deriveOffice({
+      threads: [
+        makeThread("calm", { title: "Alpha calm", runtime: runningRuntime() }),
+        makeThread("ask", { title: "Alpha ask", hasPendingApprovals: true }),
+      ],
+      projects,
+      environments,
+      now,
+    });
+    expect(search("alpha", model).search.firstMatch?.threadId).toBe(ThreadId.make("ask"));
   });
 });

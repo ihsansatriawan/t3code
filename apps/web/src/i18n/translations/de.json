@@ -23533,5 +23533,8 @@
   "76a837b4f349238d": "beta office schreibtische live threads agenten arbeitet braucht dich fertig etage",
   "153dca26049e2574": "Beendet",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
-  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "cedddcced5551c09": "Personal suchen",
+  "48149f26fdaf931f": "Personalsuche löschen",
+  "63b9ba32c0cb422e": [["matches"], " von ", ["total"]]
 }

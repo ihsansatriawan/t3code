@@ -25107,5 +25107,8 @@
   "76a837b4f349238d": "beta biuro biurka aktywne wątki agenci praca potrzebuje cię zakończono piętro",
   "153dca26049e2574": "Zakończono",
   "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
-  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]],
+  "cedddcced5551c09": "Znajdź personel",
+  "48149f26fdaf931f": "Wyczyść wyszukiwanie personelu",
+  "63b9ba32c0cb422e": [["matches"], " z ", ["total"]]
 }
