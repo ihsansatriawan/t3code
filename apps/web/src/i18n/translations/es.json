@@ -23454,5 +23454,8 @@
   "756a5e6f507f0217": "Iniciar un nuevo hilo",
   "ae9cf99359180787": "Consulta los hilos en directo como escritorios en la oficina, agrupados por proyecto: quién trabaja, quién te necesita y quién acaba de terminar. Solo lectura; abrir un escritorio abre su hilo.",
   "6d8c1a8a7407c7a3": "Oficina",
-  "76a837b4f349238d": "beta oficina escritorios hilos en directo agentes trabajando te necesita terminado planta"
+  "76a837b4f349238d": "beta oficina escritorios hilos en directo agentes trabajando te necesita terminado planta",
+  "153dca26049e2574": "Terminado",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
 }

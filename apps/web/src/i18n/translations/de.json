@@ -23530,5 +23530,8 @@
   "756a5e6f507f0217": "Neuen Thread starten",
   "ae9cf99359180787": "Siehe Live-Threads als Schreibtische im Office, nach Projekt gruppiert: wer arbeitet, wer dich braucht und wer gerade fertig wurde. Nur lesend; ein Klick auf einen Schreibtisch öffnet seinen Thread.",
   "6d8c1a8a7407c7a3": "Office",
-  "76a837b4f349238d": "beta office schreibtische live threads agenten arbeitet braucht dich fertig etage"
+  "76a837b4f349238d": "beta office schreibtische live threads agenten arbeitet braucht dich fertig etage",
+  "153dca26049e2574": "Beendet",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
 }

@@ -23154,5 +23154,8 @@
   "756a5e6f507f0217": "Start a new thread",
   "ae9cf99359180787": "See live threads as desks in the Office, grouped by project: who is working, who needs you, and who just finished. Read-only; opening a desk goes to its thread.",
   "6d8c1a8a7407c7a3": "Office",
-  "76a837b4f349238d": "beta office desks live threads agents working needs you shipped floor"
+  "76a837b4f349238d": "beta office desks live threads agents working needs you shipped floor",
+  "153dca26049e2574": "Finished",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
 }

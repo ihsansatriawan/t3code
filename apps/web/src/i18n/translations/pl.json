@@ -25104,5 +25104,8 @@
   "756a5e6f507f0217": "Rozpocznij nowy wątek",
   "ae9cf99359180787": "Zobacz aktywne wątki jako biurka w biurze, pogrupowane według projektu: kto pracuje, kto cię potrzebuje i kto właśnie skończył. Tylko do odczytu; otwarcie biurka prowadzi do jego wątku.",
   "6d8c1a8a7407c7a3": "Biuro",
-  "76a837b4f349238d": "beta biuro biurka aktywne wątki agenci praca potrzebuje cię zakończono piętro"
+  "76a837b4f349238d": "beta biuro biurka aktywne wątki agenci praca potrzebuje cię zakończono piętro",
+  "153dca26049e2574": "Zakończono",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
 }

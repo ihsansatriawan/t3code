@@ -1,6 +1,7 @@
 import {
   deriveOffice,
   type OfficeDesk,
+  type OfficeHelperState,
   type OfficeStatus,
 } from "@t3tools/client-runtime/state/office";
 import {
@@ -9,7 +10,7 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 
 import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
@@ -41,6 +42,18 @@ const STATUS_BADGE_VARIANT: Record<OfficeStatus, "info" | "warning" | "success" 
   needsYou: "warning",
   shipped: "success",
   onBreak: "label",
+};
+
+const HELPER_STATE_LABELS: Record<OfficeHelperState, string | Msg> = {
+  working: msg("Working"),
+  waiting: msg("Waiting"),
+  finished: msg("Finished"),
+};
+
+const HELPER_BADGE_VARIANT: Record<OfficeHelperState, "info" | "warning" | "success" | "label"> = {
+  working: "info",
+  waiting: "warning",
+  finished: "label",
 };
 
 export function OfficePage() {
@@ -175,16 +188,25 @@ function OfficeLive() {
                       const providerName =
                         providerNames.get(`${desk.environmentId}:${desk.providerInstanceId}`) ??
                         null;
+                      const baseAriaLabel =
+                        providerName === null
+                          ? gt`${{ title: desk.title }}, ${{ status: statusWord }}`
+                          : gt`${{ title: desk.title }}, ${{ provider: providerName }}, ${{ status: statusWord }}`;
+                      const helperLabel =
+                        desk.helpers === null
+                          ? null
+                          : gt`+${{ count: desk.helpers.count }} ${{ state: resolve(HELPER_STATE_LABELS[desk.helpers.state]) }}`;
                       return (
                         <OfficeDeskCard
                           key={`${desk.environmentId}:${desk.threadId}`}
                           desk={desk}
                           providerName={providerName}
                           statusWord={statusWord}
+                          helperLabel={helperLabel}
                           ariaLabel={
-                            providerName === null
-                              ? gt`${{ title: desk.title }}, ${{ status: statusWord }}`
-                              : gt`${{ title: desk.title }}, ${{ provider: providerName }}, ${{ status: statusWord }}`
+                            helperLabel === null
+                              ? baseAriaLabel
+                              : gt`${{ base: baseAriaLabel }}, ${{ helpers: helperLabel }}`
                           }
                         />
                       );
@@ -204,13 +226,16 @@ function OfficeDeskCard({
   desk,
   providerName,
   statusWord,
+  helperLabel,
   ariaLabel,
 }: {
   readonly desk: OfficeDesk;
   readonly providerName: string | null;
   readonly statusWord: string;
+  readonly helperLabel: string | null;
   readonly ariaLabel: string;
 }) {
+  const helperState = desk.helpers?.state ?? null;
   return (
     <Link
       to="/$environmentId/$threadId"
@@ -226,10 +251,15 @@ function OfficeDeskCard({
       {providerName === null ? null : (
         <span className="truncate text-xs text-muted-foreground">{providerName}</span>
       )}
-      <span>
+      <span className="flex flex-wrap items-center gap-1.5">
         <Badge variant={STATUS_BADGE_VARIANT[desk.status]} size="sm">
           {statusWord}
         </Badge>
+        {helperLabel === null || helperState === null ? null : (
+          <Badge variant={HELPER_BADGE_VARIANT[helperState]} size="sm">
+            {helperLabel}
+          </Badge>
+        )}
       </span>
     </Link>
   );

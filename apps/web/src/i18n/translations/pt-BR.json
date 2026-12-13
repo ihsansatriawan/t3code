@@ -23468,5 +23468,8 @@
   "756a5e6f507f0217": "Iniciar um novo thread",
   "ae9cf99359180787": "Veja threads ao vivo como mesas no escritório, agrupadas por projeto: quem está trabalhando, quem precisa de você e quem acabou de concluir. Somente leitura; abrir uma mesa leva ao seu thread.",
   "6d8c1a8a7407c7a3": "Escritório",
-  "76a837b4f349238d": "beta escritório mesas threads ao vivo agentes trabalhando precisa de você concluído andar"
+  "76a837b4f349238d": "beta escritório mesas threads ao vivo agentes trabalhando precisa de você concluído andar",
+  "153dca26049e2574": "Terminou",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
 }

@@ -1,4 +1,10 @@
-import type { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  isListedThreadLineage,
+  type EnvironmentId,
+  type ProjectId,
+  type ProviderInstanceId,
+  type ThreadId,
+} from "@t3tools/contracts";
 
 import {
   threadRuntimeIsActive,
@@ -9,6 +15,14 @@ import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { hasUnseenCompletion } from "./threadStatus.ts";
 
 export type OfficeStatus = "needsYou" | "working" | "shipped" | "onBreak";
+
+/** Aggregate state of a desk's helpers; `waiting` means a helper itself waits on the user. */
+export type OfficeHelperState = "working" | "waiting" | "finished";
+
+export interface OfficeHelperSummary {
+  readonly count: number;
+  readonly state: OfficeHelperState;
+}
 
 /**
  * The shell fields the Office reads. `lastVisitedAt` is the caller's resolved
@@ -39,6 +53,9 @@ export type OfficeThreadInput = Pick<
   | "updatedAt"
 > & {
   readonly lastVisitedAt?: string | null | undefined;
+  readonly blockedOnThreadWait?: boolean | undefined;
+  readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined;
+  readonly runningSubagentCount?: number | undefined;
 };
 
 export interface OfficeDesk {
@@ -49,6 +66,8 @@ export interface OfficeDesk {
   readonly providerInstanceId: ProviderInstanceId;
   readonly status: OfficeStatus;
   readonly activityAt: string | null;
+  /** Helpers aggregated onto this desk; `null` when the thread has none. */
+  readonly helpers: OfficeHelperSummary | null;
 }
 
 export interface OfficeFloor {
@@ -101,7 +120,11 @@ export function resolveOfficeThreadStatus(thread: OfficeThreadInput): OfficeStat
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) {
     return "needsYou";
   }
-  if (threadRuntimeIsActive(thread.runtime) || thread.remoteWorking === true) {
+  if (
+    threadRuntimeIsActive(thread.runtime) ||
+    thread.remoteWorking === true ||
+    thread.blockedOnThreadWait === true
+  ) {
     return "working";
   }
   // hasUnseenCompletion also fires for failed runs, so Shipped requires a completed turn.
@@ -112,6 +135,100 @@ export function resolveOfficeThreadStatus(thread: OfficeThreadInput): OfficeStat
     return "shipped";
   }
   return "onBreak";
+}
+
+function scopedThreadKeyOf(thread: OfficeThreadInput): string {
+  return `${thread.environmentId}:${thread.id}`;
+}
+
+function isHelperChild(thread: OfficeThreadInput): boolean {
+  if (thread.archivedAt !== null || thread.deletedAt !== null) return false;
+  if (thread.lineage.relationshipToParent === "subagent" && thread.lineage.sideChat !== true) {
+    return true;
+  }
+  return thread.delegatedFrom != null;
+}
+
+/**
+ * The listed ancestor a helper counts toward: same-environment subagents walk
+ * `lineage.parentThreadId`, cross-environment tasks walk `delegatedFrom`.
+ * A delegated task whose parent is archived keeps its own desk, so no count.
+ */
+function topLevelParentKeyOf(
+  child: OfficeThreadInput,
+  byScopedKey: ReadonlyMap<string, OfficeThreadInput>,
+): string | null {
+  let current = child;
+  const seen = new Set([scopedThreadKeyOf(current)]);
+  for (;;) {
+    let parentRef: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null =
+      null;
+    if (!isListedThreadLineage(current.lineage)) {
+      if (
+        current.lineage.relationshipToParent !== "subagent" ||
+        current.lineage.sideChat === true ||
+        current.lineage.parentThreadId === null
+      ) {
+        return null;
+      }
+      parentRef = {
+        environmentId: current.environmentId,
+        threadId: current.lineage.parentThreadId,
+      };
+    } else if (current.delegatedFrom != null) {
+      parentRef = current.delegatedFrom;
+    } else {
+      return current === child ? null : scopedThreadKeyOf(current);
+    }
+    const parentKey = `${parentRef.environmentId}:${parentRef.threadId}`;
+    if (seen.has(parentKey)) return null;
+    const parent = byScopedKey.get(parentKey);
+    if (parent === undefined) return null;
+    if (
+      isListedThreadLineage(current.lineage) &&
+      current.delegatedFrom != null &&
+      parent.archivedAt !== null
+    ) {
+      return null;
+    }
+    seen.add(parentKey);
+    current = parent;
+  }
+}
+
+function helperStateOf(helper: OfficeThreadInput): OfficeHelperState {
+  switch (resolveOfficeThreadStatus(helper)) {
+    case "needsYou":
+      return "waiting";
+    case "working":
+      return "working";
+    default:
+      return "finished";
+  }
+}
+
+function aggregateHelpers(
+  parent: OfficeThreadInput,
+  helpersByParentKey: ReadonlyMap<string, ReadonlyArray<OfficeThreadInput>>,
+): OfficeHelperSummary | null {
+  const helpers = helpersByParentKey.get(scopedThreadKeyOf(parent)) ?? [];
+  let waiting = false;
+  let working = false;
+  let activeCount = 0;
+  for (const helper of helpers) {
+    const state = helperStateOf(helper);
+    if (state === "waiting") waiting = true;
+    if (state === "working") working = true;
+    if (state !== "finished") activeCount += 1;
+  }
+  // runningSubagentCount already includes shell helpers with pending subagent work;
+  // only the excess is provider-native helpers that have no shell of their own.
+  const extra = Math.max(0, (parent.runningSubagentCount ?? 0) - activeCount);
+  const count = helpers.length + extra;
+  if (count === 0) return null;
+  if (waiting) return { count, state: "waiting" };
+  if (working || extra > 0) return { count, state: "working" };
+  return { count, state: "finished" };
 }
 
 function activityOf(thread: OfficeThreadInput): { at: string | null; ms: number } {
@@ -148,6 +265,18 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
     delegatedUnderParent: input.delegatedUnderParent,
   }).filter((thread) => thread.deletedAt === null);
 
+  const byScopedKey = new Map<string, OfficeThreadInput>();
+  for (const thread of input.threads) byScopedKey.set(scopedThreadKeyOf(thread), thread);
+  const helpersByParentKey = new Map<string, OfficeThreadInput[]>();
+  for (const thread of input.threads) {
+    if (!isHelperChild(thread)) continue;
+    const parentKey = topLevelParentKeyOf(thread, byScopedKey);
+    if (parentKey === null) continue;
+    const helpers = helpersByParentKey.get(parentKey) ?? [];
+    helpers.push(thread);
+    helpersByParentKey.set(parentKey, helpers);
+  }
+
   const projectTitles = new Map<string, string>();
   for (const project of input.projects) {
     projectTitles.set(`${project.environmentId}:${project.id}`, project.title);
@@ -157,7 +286,10 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
   // two environments is two Floors, each under its own Environment section.
   const floorsByKey = new Map<string, { floor: OfficeFloor; desks: DeskWithActivity[] }>();
   for (const thread of listed) {
-    const status = resolveOfficeThreadStatus(thread);
+    const helpers = aggregateHelpers(thread, helpersByParentKey);
+    let status = resolveOfficeThreadStatus(thread);
+    // Busy helpers keep an otherwise idle parent Working; its own ask still wins above.
+    if (status !== "needsYou" && helpers?.state === "working") status = "working";
     const activity = activityOf(thread);
     if (status === "onBreak") {
       // Settled or snoozed idle threads stay dismissed; Working, Needs you,
@@ -177,6 +309,7 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
       providerInstanceId: thread.providerInstanceId,
       status,
       activityAt: activity.at,
+      helpers,
     };
     const key = `${thread.environmentId}:${thread.projectId}`;
     let entry = floorsByKey.get(key);

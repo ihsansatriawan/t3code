@@ -23300,5 +23300,8 @@
   "756a5e6f507f0217": "Påbörja en ny tråd",
   "ae9cf99359180787": "Se live-trådar som skrivbord på kontoret, grupperade efter projekt: vem som arbetar, vem som behöver dig och vem som just blev klar. Endast läsning; att öppna ett skrivbord går till dess tråd.",
   "6d8c1a8a7407c7a3": "Kontor",
-  "76a837b4f349238d": "beta kontor skrivbord live trådar agenter arbetar behöver dig klar våning"
+  "76a837b4f349238d": "beta kontor skrivbord live trådar agenter arbetar behöver dig klar våning",
+  "153dca26049e2574": "Klar",
+  "65b9c2569d3362e1": ["+", ["count"], " ", ["state"]],
+  "62663c85378e1ac8": [["base"], ", ", ["helpers"]]
 }
