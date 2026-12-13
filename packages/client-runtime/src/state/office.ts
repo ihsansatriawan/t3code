@@ -14,6 +14,12 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "./models.ts";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "../environment/scoped.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { hasUnseenCompletion } from "./threadStatus.ts";
 
@@ -92,7 +98,7 @@ export interface OfficeHelperSummary {
 export type OfficeThreadInput = Pick<
   EnvironmentThreadShell,
   | "archivedAt"
-  | "createdAt"
+  | "delegatedFrom"
   | "deletedAt"
   | "environmentId"
   | "handoff"
@@ -110,12 +116,12 @@ export type OfficeThreadInput = Pick<
   | "settledOverride"
   | "snoozedUntil"
   | "title"
-  | "updatedAt"
 > & {
-  readonly lastVisitedAt?: string | null | undefined;
-  readonly blockedOnThreadWait?: boolean | undefined;
-  readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined;
-  readonly runningSubagentCount?: number | undefined;
+  // Optional on the shell: restated so an absent value stays assignable under
+  // `exactOptionalPropertyTypes`.
+  readonly blockedOnThreadWait?: EnvironmentThreadShell["blockedOnThreadWait"];
+  readonly lastVisitedAt?: EnvironmentThreadShell["lastVisitedAt"];
+  readonly runningSubagentCount?: EnvironmentThreadShell["runningSubagentCount"];
 };
 
 export interface OfficeDesk {
@@ -154,9 +160,9 @@ export interface OfficeModel {
   /** Live desk counts per status across every section (the unfiltered set). */
   readonly counts: OfficeCounts;
   /**
-   * Whether to render Environment section headers. A single-Environment user
-   * gets no section chrome; a multi-Environment user always sees which machine
-   * owns a desk, even when only one Environment currently has desks.
+   * Whether to render Environment section headers. Only Environments that
+   * actually contribute desks count, so a single live machine gets no section
+   * chrome even when the catalog knows other, idle machines.
    */
   readonly showEnvironmentHeaders: boolean;
 }
@@ -209,10 +215,6 @@ export function resolveOfficeThreadStatus(thread: OfficeThreadInput): OfficeStat
   return "onBreak";
 }
 
-function scopedThreadKeyOf(thread: OfficeThreadInput): string {
-  return `${thread.environmentId}:${thread.id}`;
-}
-
 function isHelperChild(thread: OfficeThreadInput): boolean {
   if (thread.archivedAt !== null || thread.deletedAt !== null) return false;
   if (thread.lineage.relationshipToParent === "subagent" && thread.lineage.sideChat !== true) {
@@ -231,7 +233,7 @@ function topLevelParentKeyOf(
   byScopedKey: ReadonlyMap<string, OfficeThreadInput>,
 ): string | null {
   let current = child;
-  const seen = new Set([scopedThreadKeyOf(current)]);
+  const seen = new Set([scopedThreadKey(scopeThreadRef(current.environmentId, current.id))]);
   for (;;) {
     let parentRef: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null =
       null;
@@ -250,9 +252,11 @@ function topLevelParentKeyOf(
     } else if (current.delegatedFrom != null) {
       parentRef = current.delegatedFrom;
     } else {
-      return current === child ? null : scopedThreadKeyOf(current);
+      return current === child
+        ? null
+        : scopedThreadKey(scopeThreadRef(current.environmentId, current.id));
     }
-    const parentKey = `${parentRef.environmentId}:${parentRef.threadId}`;
+    const parentKey = scopedThreadKey(parentRef);
     if (seen.has(parentKey)) return null;
     const parent = byScopedKey.get(parentKey);
     if (parent === undefined) return null;
@@ -283,7 +287,8 @@ function aggregateHelpers(
   parent: OfficeThreadInput,
   helpersByParentKey: ReadonlyMap<string, ReadonlyArray<OfficeThreadInput>>,
 ): OfficeHelperSummary | null {
-  const helpers = helpersByParentKey.get(scopedThreadKeyOf(parent)) ?? [];
+  const helpers =
+    helpersByParentKey.get(scopedThreadKey(scopeThreadRef(parent.environmentId, parent.id))) ?? [];
   let waiting = false;
   let working = false;
   let activeCount = 0;
@@ -303,14 +308,16 @@ function aggregateHelpers(
   return { count, state: "finished" };
 }
 
+/**
+ * Agent activity only: the last run, then the last user message. Shell writes
+ * such as a rename or a pin never keep an idle desk alive, and a thread with no
+ * agent activity at all has no age, so it stays off the floor.
+ */
 function activityOf(thread: OfficeThreadInput): { at: string | null; ms: number } {
-  // Agent activity, not any shell write: the last run, then the last user message.
   const candidates = [
     thread.latestRun?.completedAt,
     thread.latestRun?.startedAt,
     thread.latestUserMessageAt,
-    thread.updatedAt,
-    thread.createdAt,
   ];
   for (const candidate of candidates) {
     if (candidate == null) continue;
@@ -318,6 +325,23 @@ function activityOf(thread: OfficeThreadInput): { at: string | null; ms: number 
     if (!Number.isNaN(ms)) return { at: candidate, ms };
   }
   return { at: null, ms: Number.NEGATIVE_INFINITY };
+}
+
+/**
+ * A settled desk keeps its place only while its failed or interrupted last turn
+ * is still unseen: settling is not reviewing. Any other settled thread was read
+ * before it was dismissed, so it gets no desk.
+ */
+function settledWithUnseenFailure(thread: OfficeThreadInput): boolean {
+  const run = thread.latestRun;
+  if (run === null) return false;
+  if (run.status !== "failed" && run.status !== "interrupted") return false;
+  if (run.completedAt === null) return false;
+  const completedMs = Date.parse(run.completedAt);
+  if (Number.isNaN(completedMs)) return false;
+  if (thread.lastVisitedAt == null) return true;
+  const visitedMs = Date.parse(thread.lastVisitedAt);
+  return Number.isNaN(visitedMs) || completedMs > visitedMs;
 }
 
 function compareText(a: string, b: string): number {
@@ -350,7 +374,7 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
     return {
       sections: [],
       counts: { needsYou: 0, working: 0, shipped: 0, onBreak: 0 },
-      showEnvironmentHeaders: input.environments.length > 1,
+      showEnvironmentHeaders: false,
     };
   }
 
@@ -359,7 +383,9 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
   }).filter((thread) => thread.deletedAt === null);
 
   const byScopedKey = new Map<string, OfficeThreadInput>();
-  for (const thread of input.threads) byScopedKey.set(scopedThreadKeyOf(thread), thread);
+  for (const thread of input.threads) {
+    byScopedKey.set(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)), thread);
+  }
   const helpersByParentKey = new Map<string, OfficeThreadInput[]>();
   for (const thread of input.threads) {
     if (!isHelperChild(thread)) continue;
@@ -372,7 +398,10 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
 
   const projectTitles = new Map<string, string>();
   for (const project of input.projects) {
-    projectTitles.set(`${project.environmentId}:${project.id}`, project.title);
+    projectTitles.set(
+      scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
+      project.title,
+    );
   }
 
   // Floors keyed by physical (environment, project): the same repository in
@@ -385,14 +414,14 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
     if (status !== "needsYou" && helpers?.state === "working") status = "working";
     const activity = activityOf(thread);
     if (status === "onBreak") {
-      // Settled or snoozed idle threads stay dismissed; Working, Needs you,
-      // and Shipped desks are live regardless of the window.
-      if (thread.settledOverride === "settled") continue;
+      // Working, Needs you, and Shipped desks are live regardless of the window.
+      if (thread.settledOverride === "settled" && !settledWithUnseenFailure(thread)) continue;
       const snoozedUntilMs = thread.snoozedUntil == null ? null : Date.parse(thread.snoozedUntil);
       if (snoozedUntilMs !== null && !Number.isNaN(snoozedUntilMs) && snoozedUntilMs > nowMs) {
         continue;
       }
-      if (!(nowMs - activity.ms < OFFICE_LIVE_WINDOW_MS)) continue;
+      // Inclusive: "active within the last 24 hours" counts exactly 24h.
+      if (!(nowMs - activity.ms <= OFFICE_LIVE_WINDOW_MS)) continue;
     }
     const desk: OfficeDesk = {
       environmentId: thread.environmentId,
@@ -405,7 +434,7 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
       helpers,
       matchesQuery: true,
     };
-    const key = `${thread.environmentId}:${thread.projectId}`;
+    const key = scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId));
     let entry = floorsByKey.get(key);
     if (!entry) {
       entry = {
@@ -502,7 +531,7 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
   return {
     sections,
     counts,
-    showEnvironmentHeaders: sections.length > 1 || input.environments.length > 1,
+    showEnvironmentHeaders: sections.length > 1,
   };
 }
 
@@ -512,8 +541,8 @@ export interface OfficeSearchInput {
   readonly query: string;
   /** Each status's words in the active UI language and in English; either one matches. */
   readonly statusWords: OfficeSearchStatusWords;
-  /** Provider display names keyed `${environmentId}:${providerInstanceId}`. */
-  readonly providerNames?: ReadonlyMap<string, string> | undefined;
+  /** Provider display names keyed by `officeProviderKey`. */
+  readonly providers?: ReadonlyMap<string, { readonly displayName: string }> | undefined;
 }
 
 export interface OfficeDeskRef {
@@ -550,8 +579,7 @@ function deskMatchesQuery(
     floorTitle,
     // The desk shows the instance id when the provider catalog has no name for it,
     // so searching that name finds the desk.
-    input.providerNames?.get(`${desk.environmentId}:${desk.providerInstanceId}`) ??
-      String(desk.providerInstanceId),
+    input.providers?.get(officeProviderKey(desk))?.displayName ?? String(desk.providerInstanceId),
     ...input.statusWords[desk.status],
   ].map(foldField);
   return words.every((word) => fields.some((field) => field.includes(word)));
@@ -597,6 +625,14 @@ export function officeDeskKey(desk: Pick<OfficeDesk, "environmentId" | "threadId
   return `${desk.environmentId}:${desk.threadId}`;
 }
 
+/** The sibling of `officeDeskKey` for a desk's Provider catalog entry. */
+export function officeProviderKey(provider: {
+  readonly environmentId: string;
+  readonly providerInstanceId: string;
+}): string {
+  return `${provider.environmentId}:${provider.providerInstanceId}`;
+}
+
 /** Flat `deskKey -> status` snapshot, for comparing one Office model against the last one seen. */
 export function officeDeskStatuses(model: OfficeModel): ReadonlyMap<string, OfficeStatus> {
   const statuses = new Map<string, OfficeStatus>();
@@ -609,25 +645,25 @@ export function officeDeskStatuses(model: OfficeModel): ReadonlyMap<string, Offi
 }
 
 export interface OfficeShippedTransitionsInput {
-  readonly previous: ReadonlyMap<string, OfficeStatus>;
+  /** The last snapshot the page saw, or `null` before its first look. */
+  readonly previous: ReadonlyMap<string, OfficeStatus> | null;
   readonly current: ReadonlyMap<string, OfficeStatus>;
   /** `prefers-reduced-motion: reduce` disables the sparkle outright, not just its CSS. */
   readonly reducedMotion: boolean;
 }
 
 /**
- * Desk keys that became Shipped since the last look, for the one-shot sparkle.
- * A desk first seen already Shipped is not an event, so only a status change counts:
- * page loads and revisits stay quiet, and a desk that stays Shipped never repeats.
+ * Desk keys that became Shipped since the last look, for the one-shot sparkle:
+ * either the desk changed status, or it first appeared while the page watched.
+ * A mount's first look counts nothing, so page loads and revisits stay quiet.
  */
 export function resolveOfficeShippedTransitions(
   input: OfficeShippedTransitionsInput,
 ): ReadonlySet<string> {
-  if (input.reducedMotion) return new Set();
+  if (input.reducedMotion || input.previous === null) return new Set();
   const transitions = new Set<string>();
   for (const [key, status] of input.current) {
-    if (status !== "shipped" || input.previous.get(key) === "shipped") continue;
-    if (input.previous.has(key)) transitions.add(key);
+    if (status === "shipped" && input.previous.get(key) !== "shipped") transitions.add(key);
   }
   return transitions;
 }

@@ -56,9 +56,7 @@ function makeThread(id: string, overrides: Partial<OfficeThreadInput> = {}): Off
     hasPendingUserInput: false,
     pendingSubagentRequest: null,
     latestRun: null,
-    latestUserMessageAt: null,
-    createdAt: "2026-06-01T00:00:00.000Z",
-    updatedAt: hourAgo,
+    latestUserMessageAt: hourAgo,
     settledOverride: null,
     snoozedUntil: null,
     lastVisitedAt: visitedBeforeCompletion,
@@ -175,22 +173,31 @@ describe("resolveOfficeThreadStatus", () => {
 });
 
 describe("deriveOffice live set", () => {
-  it("includes a thread active within 24h and excludes one at exactly 24h", () => {
+  it("includes a thread active within 24h, and one at exactly 24h", () => {
     const desks = desksOf([
-      makeThread("recent", { updatedAt: "2026-06-19T12:00:01.000Z" }),
-      makeThread("boundary", { updatedAt: "2026-06-19T12:00:00.000Z" }),
-      makeThread("stale", { updatedAt: "2026-06-19T11:59:59.000Z" }),
+      makeThread("recent", { latestUserMessageAt: "2026-06-19T12:00:01.000Z" }),
+      makeThread("boundary", { latestUserMessageAt: "2026-06-19T12:00:00.000Z" }),
+      makeThread("stale", { latestUserMessageAt: "2026-06-19T11:59:59.000Z" }),
     ]);
-    expect(desks.map(({ desk }) => desk.threadId)).toEqual([ThreadId.make("recent")]);
+    expect(desks.map(({ desk }) => desk.threadId)).toEqual([
+      ThreadId.make("recent"),
+      ThreadId.make("boundary"),
+    ]);
+  });
+
+  it("gives no desk to a thread with no agent activity at all", () => {
+    // A rename or a pin writes the shell, never the run or the user message, so
+    // neither can age an idle desk into the live window.
+    expect(desksOf([makeThread("draft", { latestUserMessageAt: null })])).toEqual([]);
   });
 
   it("keeps Working, Needs you, and Shipped desks past the 24h window", () => {
     const old = "2026-06-17T12:00:00.000Z";
     const desks = desksOf([
-      makeThread("working", { updatedAt: old, runtime: runningRuntime() }),
-      makeThread("waiting", { updatedAt: old, hasPendingApprovals: true }),
+      makeThread("working", { latestUserMessageAt: old, runtime: runningRuntime() }),
+      makeThread("waiting", { latestUserMessageAt: old, hasPendingApprovals: true }),
       makeThread("shipped", {
-        updatedAt: old,
+        latestUserMessageAt: old,
         latestRun: latestRun("completed", old),
         lastVisitedAt: "2026-06-16T12:00:00.000Z",
       }),
@@ -244,6 +251,33 @@ describe("deriveOffice live set", () => {
     expect(desksOf([input])).toEqual([]);
   });
 
+  it.each([
+    ["failed", latestRun("failed")],
+    ["interrupted", latestRun("interrupted")],
+  ] as const)("keeps a settled desk with an unseen %s turn", (_name, run) => {
+    const desks = desksOf([makeThread("a", { settledOverride: "settled", latestRun: run })]);
+    expect(desks.map(({ desk }) => desk.status)).toEqual(["onBreak"]);
+  });
+
+  it("dismisses a settled desk once its failed turn has been seen", () => {
+    const desks = desksOf([
+      makeThread("a", {
+        settledOverride: "settled",
+        latestRun: latestRun("failed"),
+        lastVisitedAt: "2026-06-20T11:30:00.000Z",
+      }),
+    ]);
+    expect(desks).toEqual([]);
+  });
+
+  it("dismisses a settled desk whose failure aged out of the live window", () => {
+    const old = "2026-06-18T12:00:00.000Z";
+    const desks = desksOf([
+      makeThread("a", { settledOverride: "settled", latestRun: latestRun("failed", old) }),
+    ]);
+    expect(desks).toEqual([]);
+  });
+
   it("hides a delegated task shown under its parent", () => {
     const input = makeThread("a", { runtime: runningRuntime() });
     const model = deriveOffice({
@@ -264,7 +298,10 @@ describe("deriveOffice grouping and ordering", () => {
     const model = deriveOffice({
       threads: [
         makeThread("other-env", { environmentId: otherEnvironmentId }),
-        makeThread("stale", { projectId: otherProjectId, updatedAt: "2026-06-01T00:00:00.000Z" }),
+        makeThread("stale", {
+          projectId: otherProjectId,
+          latestUserMessageAt: "2026-06-01T00:00:00.000Z",
+        }),
         makeThread("alpha", {}),
       ],
       projects,
@@ -281,9 +318,12 @@ describe("deriveOffice grouping and ordering", () => {
 
   it("orders desks Needs you, Working, Shipped, On break, then recent activity", () => {
     const desks = desksOf([
-      makeThread("break", { updatedAt: hourAgo, lastVisitedAt: now }),
+      makeThread("break", { latestUserMessageAt: hourAgo, lastVisitedAt: now }),
       makeThread("shipped", { latestRun: latestRun("completed") }),
-      makeThread("working", { runtime: runningRuntime(), updatedAt: "2026-06-20T11:30:00.000Z" }),
+      makeThread("working", {
+        runtime: runningRuntime(),
+        latestUserMessageAt: "2026-06-20T11:30:00.000Z",
+      }),
       makeThread("needs-you", { hasPendingApprovals: true }),
     ]);
     expect(desks.map(({ desk }) => desk.status)).toEqual([
@@ -298,7 +338,7 @@ describe("deriveOffice grouping and ordering", () => {
     const desks = desksOf([
       makeThread("break-newest", {
         title: "Newest break",
-        updatedAt: "2026-06-20T11:59:00.000Z",
+        latestUserMessageAt: "2026-06-20T11:59:00.000Z",
         lastVisitedAt: now,
       }),
       makeThread("shipped-newer", {
@@ -308,21 +348,21 @@ describe("deriveOffice grouping and ordering", () => {
       makeThread("working-older", {
         title: "Working",
         runtime: runningRuntime(),
-        updatedAt: "2026-06-20T11:00:00.000Z",
+        latestUserMessageAt: "2026-06-20T11:00:00.000Z",
       }),
       makeThread("needs-you-oldest", {
         title: "Needs you",
         hasPendingApprovals: true,
-        updatedAt: "2026-06-20T10:00:00.000Z",
+        latestUserMessageAt: "2026-06-20T10:00:00.000Z",
       }),
       makeThread("break-older", {
         title: "Alpha break",
-        updatedAt: "2026-06-20T11:15:00.000Z",
+        latestUserMessageAt: "2026-06-20T11:15:00.000Z",
         lastVisitedAt: now,
       }),
       makeThread("break-same-time", {
         title: "Zulu break",
-        updatedAt: "2026-06-20T11:59:00.000Z",
+        latestUserMessageAt: "2026-06-20T11:59:00.000Z",
         lastVisitedAt: now,
       }),
     ]);
@@ -340,17 +380,17 @@ describe("deriveOffice grouping and ordering", () => {
     const model = deriveOffice({
       threads: [
         makeThread("alpha-needs-you", {
-          updatedAt: "2026-06-19T13:00:00.000Z",
+          latestUserMessageAt: "2026-06-19T13:00:00.000Z",
           hasPendingUserInput: true,
         }),
         makeThread("beta-needs-you", {
           projectId: otherProjectId,
-          updatedAt: "2026-06-20T11:00:00.000Z",
+          latestUserMessageAt: "2026-06-20T11:00:00.000Z",
           hasPendingApprovals: true,
         }),
         makeThread("gamma-break", {
           projectId: thirdProjectId,
-          updatedAt: "2026-06-20T11:59:00.000Z",
+          latestUserMessageAt: "2026-06-20T11:59:00.000Z",
           lastVisitedAt: now,
         }),
       ],
@@ -373,10 +413,13 @@ describe("deriveOffice grouping and ordering", () => {
   it("orders floors without Needs you by recent activity, then title on ties", () => {
     const byActivity = deriveOffice({
       threads: [
-        makeThread("alpha", { updatedAt: "2026-06-20T11:00:00.000Z", lastVisitedAt: now }),
+        makeThread("alpha", {
+          latestUserMessageAt: "2026-06-20T11:00:00.000Z",
+          lastVisitedAt: now,
+        }),
         makeThread("beta", {
           projectId: otherProjectId,
-          updatedAt: "2026-06-20T11:30:00.000Z",
+          latestUserMessageAt: "2026-06-20T11:30:00.000Z",
           lastVisitedAt: now,
         }),
       ],
@@ -388,8 +431,12 @@ describe("deriveOffice grouping and ordering", () => {
 
     const byTitle = deriveOffice({
       threads: [
-        makeThread("beta", { projectId: otherProjectId, updatedAt: hourAgo, lastVisitedAt: now }),
-        makeThread("alpha", { updatedAt: hourAgo, lastVisitedAt: now }),
+        makeThread("beta", {
+          projectId: otherProjectId,
+          latestUserMessageAt: hourAgo,
+          lastVisitedAt: now,
+        }),
+        makeThread("alpha", { latestUserMessageAt: hourAgo, lastVisitedAt: now }),
       ],
       projects,
       environments,
@@ -404,7 +451,7 @@ describe("deriveOffice grouping and ordering", () => {
         makeThread("here", {}),
         makeThread("elsewhere-stale", {
           environmentId: otherEnvironmentId,
-          updatedAt: "2026-06-01T00:00:00.000Z",
+          latestUserMessageAt: "2026-06-01T00:00:00.000Z",
         }),
       ],
       projects,
@@ -428,21 +475,24 @@ describe("deriveOffice grouping and ordering", () => {
   it("promotes Needs you floors within each environment section", () => {
     const model = deriveOffice({
       threads: [
-        makeThread("alpha-break", { updatedAt: "2026-06-20T11:59:00.000Z", lastVisitedAt: now }),
+        makeThread("alpha-break", {
+          latestUserMessageAt: "2026-06-20T11:59:00.000Z",
+          lastVisitedAt: now,
+        }),
         makeThread("beta-needs-you", {
           projectId: otherProjectId,
-          updatedAt: "2026-06-19T13:00:00.000Z",
+          latestUserMessageAt: "2026-06-19T13:00:00.000Z",
           hasPendingUserInput: true,
         }),
         makeThread("elsewhere-break", {
           environmentId: otherEnvironmentId,
-          updatedAt: "2026-06-20T11:59:00.000Z",
+          latestUserMessageAt: "2026-06-20T11:59:00.000Z",
           lastVisitedAt: now,
         }),
         makeThread("elsewhere-needs-you", {
           environmentId: otherEnvironmentId,
           projectId: otherProjectId,
-          updatedAt: "2026-06-19T13:00:00.000Z",
+          latestUserMessageAt: "2026-06-19T13:00:00.000Z",
           hasPendingApprovals: true,
         }),
       ],
@@ -467,7 +517,7 @@ describe("deriveOffice grouping and ordering", () => {
     expect(model.showEnvironmentHeaders).toBe(false);
   });
 
-  it("shows environment headers for a multi-environment user even when one section is empty", () => {
+  it("suppresses environment headers when only one Environment contributes desks", () => {
     const model = deriveOffice({
       threads: [makeThread("only", {})],
       projects,
@@ -475,7 +525,12 @@ describe("deriveOffice grouping and ordering", () => {
       now,
     });
     expect(model.sections).toHaveLength(1);
-    expect(model.showEnvironmentHeaders).toBe(true);
+    expect(model.showEnvironmentHeaders).toBe(false);
+  });
+
+  it("suppresses environment headers when nothing renders at all", () => {
+    const model = deriveOffice({ threads: [], projects, environments, now });
+    expect(model.showEnvironmentHeaders).toBe(false);
   });
 
   it("shows environment headers when desks span multiple environments", () => {
@@ -495,10 +550,10 @@ describe("deriveOffice grouping and ordering", () => {
   it("puts a floor with a Needs you desk before a more recently active floor", () => {
     const model = deriveOffice({
       threads: [
-        makeThread("recent-break", { updatedAt: hourAgo, lastVisitedAt: now }),
+        makeThread("recent-break", { latestUserMessageAt: hourAgo, lastVisitedAt: now }),
         makeThread("old-needs-you", {
           projectId: otherProjectId,
-          updatedAt: "2026-06-19T13:00:00.000Z",
+          latestUserMessageAt: "2026-06-19T13:00:00.000Z",
           hasPendingUserInput: true,
         }),
       ],
@@ -668,7 +723,10 @@ describe("deriveOffice counts", () => {
         makeThread("shipped", { latestRun: latestRun("completed") }),
         makeThread("break", { lastVisitedAt: now }),
         // Threads with no desk never reach the counts.
-        makeThread("stale", { updatedAt: "2026-06-01T00:00:00.000Z", lastVisitedAt: now }),
+        makeThread("stale", {
+          latestUserMessageAt: "2026-06-01T00:00:00.000Z",
+          lastVisitedAt: now,
+        }),
         makeThread("archived-needs-you", { archivedAt: now, hasPendingApprovals: true }),
       ],
       projects,
@@ -784,12 +842,13 @@ describe("resolveOfficeShippedTransitions", () => {
     return officeDeskStatuses(deriveOffice({ threads, projects, environments, now }));
   }
 
+  /** `null` previous is the page's first look, which never sparkles. */
   function sparks(
-    previous: ReadonlyArray<OfficeThreadInput>,
+    previous: ReadonlyArray<OfficeThreadInput> | null,
     current: ReadonlyArray<OfficeThreadInput>,
   ) {
     return resolveOfficeShippedTransitions({
-      previous: officeStatuses(previous),
+      previous: previous === null ? null : officeStatuses(previous),
       current: officeStatuses(current),
       reducedMotion: false,
     });
@@ -841,24 +900,40 @@ describe("resolveOfficeShippedTransitions", () => {
     expect(sparkleKeys(sparks(previous, [current]))).toEqual([]);
   });
 
-  it("stays quiet for a desk first seen already Shipped (page load or revisit)", () => {
+  it("stays quiet on the first look, when the page never saw a desk arrive", () => {
     expect(
-      sparkleKeys(sparks([], [makeThread("a", { latestRun: latestRun("completed") })])),
+      sparkleKeys(sparks(null, [makeThread("a", { latestRun: latestRun("completed") })])),
     ).toEqual([]);
   });
 
+  it("sparkles a desk that arrives already Shipped while the page watched", () => {
+    // The thread was created and finished between two looks, so its very first
+    // appearance is Shipped; the page witnessed the arrival either way.
+    expect(
+      sparkleKeys(
+        sparks(
+          [makeThread("other")],
+          [makeThread("other"), makeThread("a", { latestRun: latestRun("completed") })],
+        ),
+      ),
+    ).toEqual([deskKey("a")]);
+  });
+
   it("scopes desk keys to their environment", () => {
-    const transitions = sparks(
-      [makeThread("a")],
-      [
-        makeThread("a", {
-          environmentId: otherEnvironmentId,
-          latestRun: latestRun("completed"),
-        }),
-      ],
-    );
-    // Same thread id, other Environment: a desk seen for the first time is never an event.
-    expect(sparkleKeys(transitions)).toEqual([]);
+    const there = makeThread("a", {
+      environmentId: otherEnvironmentId,
+      latestRun: latestRun("completed"),
+    });
+    // Same thread id, other Environment: the Shipped desk there neither silences
+    // nor stands in for the desk that just shipped here.
+    expect(
+      sparkleKeys(
+        sparks(
+          [there, makeThread("a")],
+          [there, makeThread("a", { latestRun: latestRun("completed") })],
+        ),
+      ),
+    ).toEqual([deskKey("a")]);
   });
 
   it("plays nothing at all under reduced motion", () => {
@@ -933,8 +1008,8 @@ describe("searchOffice", () => {
     shipped: ["Geliefert", "Shipped"],
     onBreak: ["Pause", "On break"],
   };
-  const providerNames = new Map([
-    [`${environmentId}:${ProviderInstanceId.make("claudeAgent")}`, "Claude"],
+  const providers = new Map([
+    [`${environmentId}:${ProviderInstanceId.make("claudeAgent")}`, { displayName: "Claude" }],
   ]);
 
   function officeModel() {
@@ -959,7 +1034,7 @@ describe("searchOffice", () => {
   }
 
   function search(query: string, model: OfficeModel = officeModel()) {
-    const result = searchOffice(model, { query, statusWords, providerNames });
+    const result = searchOffice(model, { query, statusWords, providers });
     return {
       ...result,
       desks: result.sections.flatMap((section) => section.floors.flatMap((floor) => floor.desks)),
