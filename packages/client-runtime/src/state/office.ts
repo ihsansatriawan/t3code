@@ -500,3 +500,43 @@ export function deriveOffice(input: DeriveOfficeInput): OfficeModel {
     showEnvironmentHeaders: sections.length > 1 || input.environments.length > 1,
   };
 }
+
+/** Stable desk identity across renders and page visits; Environment-scoped to avoid collisions. */
+export function officeDeskKey(desk: Pick<OfficeDesk, "environmentId" | "threadId">): string {
+  return `${desk.environmentId}:${desk.threadId}`;
+}
+
+/** Flat `deskKey -> status` snapshot, for comparing one Office model against the last one seen. */
+export function officeDeskStatuses(model: OfficeModel): ReadonlyMap<string, OfficeStatus> {
+  const statuses = new Map<string, OfficeStatus>();
+  for (const section of model.sections) {
+    for (const floor of section.floors) {
+      for (const desk of floor.desks) statuses.set(officeDeskKey(desk), desk.status);
+    }
+  }
+  return statuses;
+}
+
+export interface OfficeShippedTransitionsInput {
+  readonly previous: ReadonlyMap<string, OfficeStatus>;
+  readonly current: ReadonlyMap<string, OfficeStatus>;
+  /** `prefers-reduced-motion: reduce` disables the sparkle outright, not just its CSS. */
+  readonly reducedMotion: boolean;
+}
+
+/**
+ * Desk keys that became Shipped since the last look, for the one-shot sparkle.
+ * A desk first seen already Shipped is not an event, so only a status change counts:
+ * page loads and revisits stay quiet, and a desk that stays Shipped never repeats.
+ */
+export function resolveOfficeShippedTransitions(
+  input: OfficeShippedTransitionsInput,
+): ReadonlySet<string> {
+  if (input.reducedMotion) return new Set();
+  const transitions = new Set<string>();
+  for (const [key, status] of input.current) {
+    if (status !== "shipped" || input.previous.get(key) === "shipped") continue;
+    if (input.previous.has(key)) transitions.add(key);
+  }
+  return transitions;
+}

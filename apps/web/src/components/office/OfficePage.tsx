@@ -1,10 +1,14 @@
 import {
   deriveOffice,
   filterOfficeToNeedsYou,
+  officeDeskKey,
+  officeDeskStatuses,
   resolveOfficePetKind,
+  resolveOfficeShippedTransitions,
   type OfficeCounts,
   type OfficeDesk,
   type OfficeHelperState,
+  type OfficeModel,
   type OfficePetKind,
   type OfficeStatus,
 } from "@t3tools/client-runtime/state/office";
@@ -15,10 +19,11 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, part, plural, T, useGT, useMessages, type Msg } from "gt-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { deriveProviderEntriesByEnvironment } from "~/providerInstances";
@@ -121,6 +126,7 @@ function OfficeLive() {
   const now = useNowMinute();
   const startNewThread = useNewThreadHandler();
   const navigate = useNavigate({ from: "/office" });
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
   const model = deriveOffice({
     threads: threads.map((thread) => ({
@@ -138,6 +144,7 @@ function OfficeLive() {
     now,
     delegatedUnderParent,
   });
+  const { sparkled: sparkledDeskKeys, dismissSparkle } = useShippedSparkles(model, reducedMotion);
 
   const providersByDeskKey = new Map<
     string,
@@ -246,6 +253,7 @@ function OfficeLive() {
                     <h3 className="text-sm font-medium">{floor.title}</h3>
                     <div className="mt-3 flex flex-wrap gap-3">
                       {floor.desks.map((desk) => {
+                        const deskKey = officeDeskKey(desk);
                         const statusWord = resolve(STATUS_LABELS[desk.status]);
                         const provider = providersByDeskKey.get(
                           `${desk.environmentId}:${desk.providerInstanceId}`,
@@ -260,12 +268,14 @@ function OfficeLive() {
                             : gt`+${{ count: desk.helpers.count }} ${{ state: resolve(HELPER_STATE_LABELS[desk.helpers.state]) }}`;
                         return (
                           <OfficeDeskCard
-                            key={`${desk.environmentId}:${desk.threadId}`}
+                            key={deskKey}
                             desk={desk}
                             petKind={provider.petKind}
                             providerName={provider.displayName}
                             statusWord={statusWord}
                             helperLabel={helperLabel}
+                            sparkled={sparkledDeskKeys.has(deskKey)}
+                            onSparkleEnd={() => dismissSparkle(deskKey)}
                             ariaLabel={
                               helperLabel === null
                                 ? baseAriaLabel
@@ -329,6 +339,55 @@ function OfficeHeader({
   );
 }
 
+const NO_SPARKLES: ReadonlySet<string> = new Set();
+
+/**
+ * Desk keys that just became Shipped. That transition is an event observed
+ * between renders, so it is compared against the last snapshot the page saw
+ * rather than derived from the current status; reduced motion keeps it empty.
+ */
+function useShippedSparkles(model: OfficeModel, reducedMotion: boolean) {
+  const [sparkled, setSparkled] = useState<ReadonlySet<string>>(NO_SPARKLES);
+  const previousStatuses = useRef<ReadonlyMap<string, OfficeStatus> | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a Shipped transition happens between renders, and the sparkle must not restart when a desk merely re-renders still Shipped
+  useEffect(() => {
+    const current = officeDeskStatuses(model);
+    const previous = previousStatuses.current;
+    previousStatuses.current = current;
+    if (previous === null) return;
+    const transitions = resolveOfficeShippedTransitions({ previous, current, reducedMotion });
+    if (transitions.size > 0) setSparkled(transitions);
+  }, [model, reducedMotion]);
+
+  const dismissSparkle = (deskKey: string) => {
+    setSparkled((current) => {
+      if (!current.has(deskKey)) return current;
+      const next = new Set(current);
+      next.delete(deskKey);
+      return next;
+    });
+  };
+
+  return { sparkled, dismissSparkle };
+}
+
+/** Decorative one-shot completion sparkle; unmounts itself on animationend. */
+function DeskSparkle({ onEnd }: { readonly onEnd: () => void }) {
+  return (
+    <span
+      aria-hidden="true"
+      onAnimationEnd={onEnd}
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg opacity-0 motion-safe:animate-office-sparkle"
+    >
+      <span className="absolute top-1.5 left-2 size-1.5 bg-warning" />
+      <span className="absolute top-4 right-3 size-1 bg-warning" />
+      <span className="absolute right-6 bottom-2.5 size-1.5 bg-warning" />
+      <span className="absolute bottom-4 left-5 size-1 bg-warning" />
+    </span>
+  );
+}
+
 function OfficeDeskCard({
   desk,
   petKind,
@@ -336,6 +395,8 @@ function OfficeDeskCard({
   statusWord,
   helperLabel,
   ariaLabel,
+  sparkled,
+  onSparkleEnd,
 }: {
   readonly desk: OfficeDesk;
   readonly petKind: OfficePetKind;
@@ -343,6 +404,8 @@ function OfficeDeskCard({
   readonly statusWord: string;
   readonly helperLabel: string | null;
   readonly ariaLabel: string;
+  readonly sparkled: boolean;
+  readonly onSparkleEnd: () => void;
 }) {
   const helperState = desk.helpers?.state ?? null;
   return (
@@ -351,11 +414,12 @@ function OfficeDeskCard({
       params={buildThreadRouteParams(scopeThreadRef(desk.environmentId, desk.threadId))}
       aria-label={ariaLabel}
       className={cn(
-        "flex w-60 shrink-0 flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-sm/5 outline-none",
+        "relative flex w-60 shrink-0 flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-sm/5 outline-none",
         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         "hover:bg-accent/40",
       )}
     >
+      {sparkled ? <DeskSparkle onEnd={onSparkleEnd} /> : null}
       <div className="flex min-w-0 items-start gap-3">
         <ProviderPet kind={petKind} />
         <div className="flex min-w-0 flex-col gap-0.5">
