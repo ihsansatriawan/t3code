@@ -28,6 +28,9 @@ function makeThread(id: string, overrides: Partial<OfficeThreadInput> = {}): Off
       rootThreadId: ThreadId.make(id),
     },
     handoff: null,
+    delegatedFrom: null,
+    blockedOnThreadWait: false,
+    runningSubagentCount: undefined,
     runtime: null,
     remoteWorking: undefined,
     hasPendingApprovals: false,
@@ -82,6 +85,21 @@ function desksOf(threads: ReadonlyArray<OfficeThreadInput>) {
   return deriveOffice({ threads, projects, environments, now }).sections.flatMap((section) =>
     section.floors.flatMap((floor) => floor.desks.map((desk) => ({ floor, desk }))),
   );
+}
+
+function helperThread(
+  id: string,
+  parentId: string,
+  overrides: Partial<OfficeThreadInput> = {},
+): OfficeThreadInput {
+  return makeThread(id, {
+    lineage: {
+      parentThreadId: ThreadId.make(parentId),
+      relationshipToParent: "subagent",
+      rootThreadId: ThreadId.make(parentId),
+    },
+    ...overrides,
+  });
 }
 
 describe("resolveOfficeThreadStatus", () => {
@@ -466,5 +484,154 @@ describe("deriveOffice grouping and ordering", () => {
       now,
     });
     expect(model.sections[0]?.floors.map((floor) => floor.title)).toEqual(["Beta", "Alpha"]);
+  });
+});
+
+describe("deriveOffice helpers", () => {
+  it("gives a desk no helpers when the thread has none", () => {
+    const desks = desksOf([makeThread("parent", { runtime: runningRuntime() })]);
+    expect(desks).toHaveLength(1);
+    expect(desks[0]?.desk.helpers).toBeNull();
+  });
+
+  it("aggregates finished helpers on the parent desk and gives the child no desk", () => {
+    const desks = desksOf([
+      makeThread("parent"),
+      helperThread("child", "parent", { latestRun: latestRun("completed") }),
+    ]);
+    expect(desks.map(({ desk }) => desk.threadId)).toEqual([ThreadId.make("parent")]);
+    expect(desks[0]?.desk.helpers).toEqual({ count: 1, state: "finished" });
+  });
+
+  it("aggregates waiting helpers ahead of working ones without making the parent Needs you", () => {
+    const desks = desksOf([
+      makeThread("parent", {
+        runtime: runningRuntime(),
+        blockedOnThreadWait: true,
+        pendingSubagentRequest: "approval",
+      }),
+      helperThread("waiting", "parent", {
+        runtime: runningRuntime(),
+        hasPendingApprovals: true,
+      }),
+      helperThread("busy", "parent", { runtime: runningRuntime() }),
+    ]);
+    expect(desks.map(({ desk }) => desk.threadId)).toEqual([ThreadId.make("parent")]);
+    expect(desks[0]?.desk.status).toBe("working");
+    expect(desks[0]?.desk.helpers).toEqual({ count: 2, state: "waiting" });
+  });
+
+  it("reads Working when the parent waits for busy helpers", () => {
+    const desks = desksOf([
+      makeThread("parent", { runtime: runningRuntime(), blockedOnThreadWait: true }),
+      helperThread("child", "parent", { runtime: runningRuntime() }),
+    ]);
+    expect(desks[0]?.desk.status).toBe("working");
+    expect(desks[0]?.desk.helpers).toEqual({ count: 1, state: "working" });
+  });
+
+  it("reads Working for an idle parent whose helpers are still busy", () => {
+    const desks = desksOf([
+      makeThread("parent"),
+      helperThread("child", "parent", { runtime: runningRuntime() }),
+    ]);
+    expect(desks[0]?.desk.status).toBe("working");
+    expect(desks[0]?.desk.helpers).toEqual({ count: 1, state: "working" });
+  });
+
+  it.each([
+    ["own permission prompt", { hasPendingApprovals: true }],
+    ["own question", { hasPendingUserInput: true }],
+  ] as const)("reads Needs you for the parent's %s regardless of busy helpers", (_name, ownAsk) => {
+    const desks = desksOf([
+      makeThread("parent", { runtime: runningRuntime(), ...ownAsk }),
+      helperThread("child", "parent", { runtime: runningRuntime() }),
+    ]);
+    expect(desks[0]?.desk.status).toBe("needsYou");
+    expect(desks[0]?.desk.helpers).toEqual({ count: 1, state: "working" });
+  });
+
+  it("counts nested subagents on their top-level parent only", () => {
+    const desks = desksOf([
+      makeThread("top", { runtime: runningRuntime(), blockedOnThreadWait: true }),
+      helperThread("child", "top", { runtime: runningRuntime() }),
+      makeThread("grandchild", {
+        runtime: runningRuntime(),
+        lineage: {
+          parentThreadId: ThreadId.make("child"),
+          relationshipToParent: "subagent",
+          rootThreadId: ThreadId.make("top"),
+        },
+      }),
+    ]);
+    expect(desks.map(({ desk }) => desk.threadId)).toEqual([ThreadId.make("top")]);
+    expect(desks[0]?.desk.helpers).toEqual({ count: 2, state: "working" });
+  });
+
+  it("counts cross-environment delegated helpers on the parent desk", () => {
+    const parent = makeThread("parent", { runtime: runningRuntime(), blockedOnThreadWait: true });
+    const delegated = makeThread("delegated", {
+      environmentId: otherEnvironmentId,
+      runtime: runningRuntime(),
+      delegatedFrom: {
+        environmentId,
+        threadId: ThreadId.make("parent"),
+        title: "Thread parent",
+      },
+    });
+    const model = deriveOffice({
+      threads: [parent, delegated],
+      projects,
+      environments,
+      now,
+      delegatedUnderParent: new Set([
+        threadKey({ environmentId: delegated.environmentId, threadId: delegated.id }),
+      ]),
+    });
+    const desks = model.sections.flatMap((section) =>
+      section.floors.flatMap((floor) => floor.desks),
+    );
+    expect(desks.map((desk) => desk.threadId)).toEqual([ThreadId.make("parent")]);
+    expect(desks[0]?.helpers).toEqual({ count: 1, state: "working" });
+  });
+
+  it("does not count side chats as helpers", () => {
+    const desks = desksOf([
+      makeThread("parent"),
+      makeThread("side", {
+        lineage: {
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: null,
+          rootThreadId: ThreadId.make("parent"),
+          sideChat: true,
+        },
+        runtime: runningRuntime(),
+      }),
+    ]);
+    expect(desks.map(({ desk }) => desk.threadId)).toEqual([ThreadId.make("parent")]);
+    expect(desks[0]?.desk.helpers).toBeNull();
+  });
+
+  it("counts provider-native helpers from runningSubagentCount when no child shells are present", () => {
+    const desks = desksOf([
+      makeThread("parent", {
+        runtime: runningRuntime(),
+        blockedOnThreadWait: true,
+        runningSubagentCount: 2,
+      }),
+    ]);
+    expect(desks[0]?.desk.helpers).toEqual({ count: 2, state: "working" });
+  });
+
+  it("does not double-count a shell helper already in runningSubagentCount", () => {
+    const desks = desksOf([
+      makeThread("parent", {
+        runtime: runningRuntime(),
+        blockedOnThreadWait: true,
+        runningSubagentCount: 1,
+      }),
+      helperThread("child", "parent", { runtime: runningRuntime() }),
+    ]);
+    expect(desks[0]?.desk.helpers).toEqual({ count: 1, state: "working" });
   });
 });
