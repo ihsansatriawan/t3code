@@ -43,12 +43,12 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 
 ## Office
 
-| Term      | Meaning                                                                                                                                                        |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Office    | The ambient view of live **Threads**, grouped by **Environment** and **Project**. It is read-only: acting on a thread still happens in its chat view.          |
-| Floor     | In the **Office**, the group of desks for one **Project**. Floors with no live **Thread** do not appear.                                                       |
-| Desk      | In the **Office**, one live **Thread** drawn as its agent at a desk. Subagents appear as helpers on their parent thread's desk, not as desks of their own.     |
-| Working   | A desk whose **Thread** has a running **Turn**. _Avoid_ "typing": a running turn is often waiting on a tool, not producing text.                               |
-| Needs you | A desk whose **Thread** is waiting on the user, such as a permission prompt or a question. _Avoid_ "blocked", which also covers failures nobody is waiting on. |
-| Shipped   | A desk whose latest **Turn** completed and whose **Thread** is still unread. Opening the thread clears it.                                                     |
-| On break  | A desk whose **Thread** is idle. _Avoid_ "free" or "available": nothing is offered, the agent is simply not running.                                           |
+| Term      | Meaning                                                                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Office    | The ambient view of live **Threads**, grouped by **Environment** and **Project**, and read-only: acting on a thread still happens in its chat view.           |
+| Floor     | In the **Office**, the group of desks for one **Project**.                                                                                                    |
+| Desk      | In the **Office**, one live **Thread** drawn as its agent at a desk. Subagents are helpers on that desk, not desks of their own.                              |
+| Working   | A desk whose agent is at work. _Avoid_ "typing": a working agent is often waiting on a tool, not producing text.                                              |
+| Needs you | A desk whose **Thread** is waiting on the user, as for a permission prompt or a question. _Avoid_ "blocked", which also covers failures nobody is waiting on. |
+| Shipped   | A desk whose finished work the user has not looked at yet. _Avoid_ "done": the agent can be done without the user having read the result.                     |
+| On break  | A desk whose **Thread** is idle. _Avoid_ "free" or "available": nothing is offered, the agent is simply not running.                                          |
