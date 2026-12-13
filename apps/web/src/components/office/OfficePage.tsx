@@ -1,8 +1,10 @@
 import {
   deriveOffice,
+  resolveOfficePetKind,
   searchOffice,
   type OfficeDesk,
   type OfficeHelperState,
+  type OfficePetKind,
   type OfficeSearchStatusWords,
   type OfficeStatus,
 } from "@t3tools/client-runtime/state/office";
@@ -33,6 +35,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ProviderPet } from "./ProviderPet";
 import { cn } from "~/lib/utils";
 
 const STATUS_LABELS = {
@@ -128,12 +131,21 @@ function OfficeLive() {
     delegatedUnderParent,
   });
 
+  const providersByDeskKey = new Map<
+    string,
+    { readonly displayName: string; readonly petKind: OfficePetKind }
+  >();
   const providerNames = new Map<string, string>();
   for (const [environmentId, entries] of deriveProviderEntriesByEnvironment(
     providersByEnvironment,
   )) {
     for (const [instanceId, entry] of entries) {
-      providerNames.set(`${environmentId}:${instanceId}`, entry.displayName);
+      const deskKey = `${environmentId}:${instanceId}`;
+      providersByDeskKey.set(deskKey, {
+        displayName: entry.displayName,
+        petKind: resolveOfficePetKind(entry),
+      });
+      providerNames.set(deskKey, entry.displayName);
     }
   }
 
@@ -251,13 +263,13 @@ function OfficeLive() {
                   <div className="mt-3 flex flex-wrap gap-3">
                     {floor.desks.map((desk) => {
                       const statusWord = resolve(STATUS_LABELS[desk.status]);
-                      const providerName =
-                        providerNames.get(`${desk.environmentId}:${desk.providerInstanceId}`) ??
-                        null;
-                      const baseAriaLabel =
-                        providerName === null
-                          ? gt`${{ title: desk.title }}, ${{ status: statusWord }}`
-                          : gt`${{ title: desk.title }}, ${{ provider: providerName }}, ${{ status: statusWord }}`;
+                      const provider = providersByDeskKey.get(
+                        `${desk.environmentId}:${desk.providerInstanceId}`,
+                      ) ?? {
+                        displayName: String(desk.providerInstanceId),
+                        petKind: "generic" as const,
+                      };
+                      const baseAriaLabel = gt`${{ title: desk.title }}, ${{ provider: provider.displayName }}, ${{ status: statusWord }}`;
                       const helperLabel =
                         desk.helpers === null
                           ? null
@@ -266,7 +278,8 @@ function OfficeLive() {
                         <OfficeDeskCard
                           key={`${desk.environmentId}:${desk.threadId}`}
                           desk={desk}
-                          providerName={providerName}
+                          petKind={provider.petKind}
+                          providerName={provider.displayName}
                           statusWord={statusWord}
                           helperLabel={helperLabel}
                           dimmed={search.active && !desk.matchesQuery}
@@ -292,6 +305,7 @@ function OfficeLive() {
 
 function OfficeDeskCard({
   desk,
+  petKind,
   providerName,
   statusWord,
   helperLabel,
@@ -300,7 +314,8 @@ function OfficeDeskCard({
   highlighted,
 }: {
   readonly desk: OfficeDesk;
-  readonly providerName: string | null;
+  readonly petKind: OfficePetKind;
+  readonly providerName: string;
   readonly statusWord: string;
   readonly helperLabel: string | null;
   readonly ariaLabel: string;
@@ -322,10 +337,13 @@ function OfficeDeskCard({
         highlighted && "border-ring/60 bg-accent/30 ring-1 ring-ring/50",
       )}
     >
-      <span className="truncate text-sm font-medium">{desk.title}</span>
-      {providerName === null ? null : (
-        <span className="truncate text-xs text-muted-foreground">{providerName}</span>
-      )}
+      <div className="flex min-w-0 items-start gap-3">
+        <ProviderPet kind={petKind} />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-sm font-medium">{desk.title}</span>
+          <span className="truncate text-xs text-muted-foreground">{providerName}</span>
+        </div>
+      </div>
       <span className="flex flex-wrap items-center gap-1.5">
         <Badge variant={STATUS_BADGE_VARIANT[desk.status]} size="sm">
           {statusWord}
