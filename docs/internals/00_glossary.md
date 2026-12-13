@@ -40,3 +40,15 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Runtime mode      | The thread's permission policy. See [permission modes](../user/permission-modes.md).                         |
 | Interaction mode  | How the agent approaches the task, such as planning. Separate from permission policy.                        |
 | Checkpoint        | A saved workspace state used for diffs and restore, stored as a hidden Git ref.                              |
+
+## Office
+
+| Term          | Meaning                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| Office        | The ambient view of live **Threads**, grouped by **Environment** and **Project**. It is read-only: acting on a thread still happens in its chat view. |
+| Floor         | In the **Office**, the group of desks for one **Project**. Floors with no live **Thread** do not appear.      |
+| Desk          | In the **Office**, one live **Thread** drawn as its agent at a desk. Subagents appear as helpers on their parent thread's desk, not as desks of their own. |
+| Working       | A desk whose **Thread** has a running **Turn**. _Avoid_ "typing": a running turn is often waiting on a tool, not producing text. |
+| Needs you     | A desk whose **Thread** is waiting on the user, such as a permission prompt or a question. _Avoid_ "blocked", which also covers failures nobody is waiting on. |
+| Shipped       | A desk whose latest **Turn** completed and whose **Thread** is still unread. Opening the thread clears it.  |
+| On break      | A desk whose **Thread** is idle. _Avoid_ "free" or "available": nothing is offered, the agent is simply not running. |
